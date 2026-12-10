@@ -1,0 +1,127 @@
+"""One phone call = one Pipecat pipeline, with a hard time limit and per-call records."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+
+from fastapi import WebSocket
+from loguru import logger
+
+from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.frames.frames import EndFrame, TTSSpeakFrame
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.worker import PipelineParams, PipelineWorker
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair, LLMUserAggregatorParams
+from pipecat.serializers.plivo import PlivoFrameSerializer
+from pipecat.turns.user_mute import MuteUntilFirstBotCompleteUserMuteStrategy
+from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
+from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
+from pipecat.workers.runner import WorkerRunner
+
+from app import store
+from app.config import Tenant, build_system_prompt
+from app.gate import ConfirmGate
+from app.lang import mix_summary
+from app.services import SAMPLE_RATE, build_llm, build_stt, build_tts
+from app.tools import SCHEMAS, BookingTools
+
+MAX_CALL_SECONDS = int(os.getenv("MAX_CALL_SECONDS", "150"))
+
+
+def plivo_transport(websocket: WebSocket, stream_id: str, call_id: str) -> FastAPIWebsocketTransport:
+    serializer = PlivoFrameSerializer(
+        stream_id=stream_id,
+        call_id=call_id,
+        auth_id=os.environ["PLIVO_AUTH_ID"],
+        auth_token=os.environ["PLIVO_AUTH_TOKEN"],
+        params=PlivoFrameSerializer.InputParams(auto_hang_up=True),
+    )
+    return FastAPIWebsocketTransport(
+        websocket=websocket,
+        params=FastAPIWebsocketParams(audio_in_enabled=True, audio_out_enabled=True, add_wav_header=False, serializer=serializer),
+    )
+
+
+async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, caller_tail: str, sample_rate: int = SAMPLE_RATE) -> None:
+    store.start_call(call_id, tenant.id, caller_hash, caller_tail)
+    gate = ConfirmGate()
+    tools = BookingTools(tenant, call_id, gate)
+    heard: list[str] = []
+    booked = {"done": False}
+
+    llm = build_llm(build_system_prompt(tenant))
+
+    # Pipecat calls handler(params) only; the LLM's arguments are in params.arguments.
+    async def get_free_slots(params):
+        await params.result_callback(tools.free_slots(params.arguments.get("date")))
+
+    async def propose_booking(params):
+        a = params.arguments
+        await params.result_callback(tools.propose(a.get("name") or "", a.get("service") or "", a.get("slot") or "", a.get("date")))
+
+    async def confirm_booking(params):
+        result = tools.confirm(params.arguments.get("token") or "")
+        booked["done"] = booked["done"] or result.get("ok", False)
+        await params.result_callback(result)
+
+    llm.register_function("get_free_slots", get_free_slots)
+    llm.register_function("propose_booking", propose_booking)
+    llm.register_function("confirm_booking", confirm_booking)
+
+    context = LLMContext(tools=SCHEMAS)
+    user_agg, assistant_agg = LLMContextAggregatorPair(
+        context, user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer(), user_mute_strategies=[MuteUntilFirstBotCompleteUserMuteStrategy()],
+            # shortcut: smart-turn v3 has no Gujarati, so a plain pause timer ends the caller's turn; tune the 0.8 s by ear.
+            user_turn_strategies=UserTurnStrategies(stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.8)]),
+        )
+    )
+
+    @user_agg.event_handler("on_user_turn_stopped")
+    async def on_user_turn_stopped(aggregator, strategy, message):
+        gate.note_user_turn()
+        text = getattr(message, "content", "") or ""
+        if text:
+            heard.append(text)
+            logger.info(f"call {call_id} caller: {text}")
+
+    @assistant_agg.event_handler("on_assistant_turn_stopped")
+    async def on_assistant_turn_stopped(aggregator, message):
+        logger.info(f"call {call_id} bot: {getattr(message, 'content', '')}")
+
+    pipeline = Pipeline([transport.input(), build_stt(tenant), user_agg, llm, build_tts(tenant, sample_rate), transport.output(), assistant_agg])
+    worker = PipelineWorker(
+        pipeline,
+        params=PipelineParams(audio_in_sample_rate=sample_rate, audio_out_sample_rate=sample_rate, enable_metrics=True),
+    )
+
+    started = time.monotonic()
+
+    @transport.event_handler("on_client_connected")
+    async def on_connected(transport, ws):
+        logger.info(f"call {call_id} connected tenant={tenant.id}")
+        # the written greeting is spoken as is (no LLM), and the caller is muted until it finishes so echo cannot cut it off
+        await worker.queue_frames([TTSSpeakFrame(tenant.greeting_for(tenant.default_language))])
+
+    @transport.event_handler("on_client_disconnected")
+    async def on_disconnected(transport, ws):
+        await worker.cancel()
+
+    async def hard_stop():
+        await asyncio.sleep(MAX_CALL_SECONDS)
+        logger.warning(f"call {call_id} hit {MAX_CALL_SECONDS}s limit, ending")
+        await worker.queue_frames([EndFrame()])
+
+    guard_task = asyncio.create_task(hard_stop())
+    try:
+        runner = WorkerRunner(handle_sigint=False)
+        await runner.add_workers(worker)
+        await runner.run()
+    finally:
+        guard_task.cancel()
+        outcome = "booked" if booked["done"] else ("timeout" if time.monotonic() - started >= MAX_CALL_SECONDS - 1 else "answered")
+        store.end_call(call_id, outcome, mix_summary(heard))
+        logger.info(f"call {call_id} ended outcome={outcome}")

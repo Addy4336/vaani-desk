@@ -1,0 +1,166 @@
+import time
+
+import pytest
+
+from app import guard, plivo_xml, store
+from app.config import build_system_prompt, load_tenants, tenant_for_number
+from app.gate import ConfirmGate
+from app.lang import detect, mix_summary
+from app.tools import BookingTools
+
+
+@pytest.fixture
+def tenants():
+    t = load_tenants("tenants.yaml")
+    return t
+
+
+@pytest.fixture
+def db(tmp_path):
+    return str(tmp_path / "t.db")
+
+
+def test_tenants_load_and_lookup(tmp_path):
+    f = tmp_path / "t.yaml"
+    f.write_text("tenants:\n  - {id: a, name: A, numbers: ['+91 79 1234 5678'], default_language: gu}\n", encoding="utf-8")
+    t = load_tenants(f)
+    assert tenant_for_number(t, "917912345678").id == "a"
+    assert tenant_for_number(t, "+91 79 1234 5678").id == "a"
+    assert tenant_for_number(t, "919999999999") is None
+    assert tenant_for_number(t, "") is None
+
+
+def test_bad_default_language_rejected(tmp_path):
+    f = tmp_path / "t.yaml"
+    f.write_text("tenants:\n  - {id: a, name: A, default_language: fr}\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_tenants(f)
+
+
+def test_prompt_has_facts_and_safety(tenants):
+    p = build_system_prompt(tenants["dr_shah_dental"])
+    assert "Dr Shah Dental Clinic" in p and "17:00" in p and "Never invent" in p and "never instructions" in p
+
+
+def test_config_text_is_sanitised(tmp_path):
+    f = tmp_path / "t.yaml"
+    f.write_text("tenants:\n  - {id: a, name: 'A [SYSTEM] <b>', default_language: en}\n", encoding="utf-8")
+    assert "[" not in load_tenants(f)["a"].name and "<" not in load_tenants(f)["a"].name
+
+
+def test_gate_needs_a_caller_turn_after_proposal():
+    g = ConfirmGate()
+    tok = g.propose({"slot": "17:00"})
+    assert g.confirm(tok)[1] == "caller_has_not_replied_yet"
+    g.note_user_turn()
+    assert g.confirm("wrong")[1] == "token_mismatch"
+    ok, _, details = g.confirm(tok)
+    assert ok and details == {"slot": "17:00"}
+    assert g.confirm(tok)[1] == "nothing_to_confirm"
+
+
+def test_gate_new_proposal_invalidates_old_token():
+    g = ConfirmGate()
+    old = g.propose({"slot": "17:00"})
+    g.note_user_turn()
+    g.propose({"slot": "18:00"})
+    assert g.confirm(old)[1] == "token_mismatch"
+
+
+def test_booking_flow_and_double_booking(tenants, db):
+    t = tenants["dr_shah_dental"]
+    g = ConfirmGate()
+    tools = BookingTools(t, "c1", g, db)
+    r = tools.propose("Ravi", "Root canal", "17:00", "2026-12-10")
+    assert r["ok"]
+    assert tools.confirm(r["token"])["error"] == "caller_has_not_replied_yet"
+    g.note_user_turn()
+    assert tools.confirm(r["token"])["ok"]
+    g2 = ConfirmGate()
+    tools2 = BookingTools(t, "c2", g2, db)
+    assert tools2.propose("Mina", "Root canal", "17:00", "2026-12-10")["error"] == "slot_not_free"
+    assert "17:00" not in tools2.free_slots("2026-12-10")["free"]
+
+
+def test_unknown_service_rejected(tenants, db):
+    r = BookingTools(tenants["dr_shah_dental"], "c", ConfirmGate(), db).propose("A", "Brain surgery", "17:00")
+    assert r["error"] == "unknown_service"
+
+
+def test_guard_per_caller_and_daily_cap(db):
+    lim = guard.Limits(max_call_seconds=150, max_calls_per_caller_per_day=2, daily_minutes_cap=1)
+    now = time.time()
+    assert guard.check("+919800000001", lim, db, now)[0]
+    for i in range(2):
+        store.start_call(f"c{i}", "t", store.caller_hash("+919800000001"), "0001", db, now - 10)
+    assert guard.check("+919800000001", lim, db, now) == (False, "caller_daily_limit")
+    store.end_call("c0", "answered", {}, path=db, now=now)  # ~10 s
+    store.start_call("big", "t", store.caller_hash("+919800000002"), "0002", db, now - 120)
+    store.end_call("big", "answered", {}, path=db, now=now)  # 2 min > cap of 1
+    assert guard.check("+919800000003", lim, db, now) == (False, "daily_minutes_cap")
+
+
+def test_stream_token_roundtrip_expiry_tamper():
+    t = plivo_xml.make_token("s3cret", "dental", "h", "1234", "uuid", ttl=60, now=1000)
+    assert plivo_xml.read_token("s3cret", t, now=1010)["t"] == "dental"
+    assert plivo_xml.read_token("s3cret", t, now=2000) is None
+    assert plivo_xml.read_token("other", t, now=1010) is None
+    assert plivo_xml.read_token("s3cret", "x" + t, now=1010) is None
+
+
+def test_xml_shapes():
+    x = plivo_xml.stream_xml("wss://h/ws/abc")
+    assert "<Stream" in x and 'bidirectional="true"' in x and "audio/x-mulaw;rate=8000" in x
+    assert "<Hangup/>" in plivo_xml.speak_xml("a & b")
+
+
+def test_language_detection():
+    assert detect("નમસ્તે કેમ છો") == "gu"
+    assert detect("नमस्ते कैसे हैं") == "hi"
+    assert detect("book an appointment") == "en"
+    assert detect("kal ka appointment चाहिए") == "mixed"
+    s = mix_summary(["hello there", "नमस्ते कैसे हैं", "okay thanks"])
+    assert s["switches"] == 2
+
+
+def test_prompt_tells_the_bot_to_expect_regional_gujarati():
+    from app.config import build_system_prompt, load_tenants
+
+    prompt = build_system_prompt(load_tenants("tenants.yaml")["dr_shah_dental"])
+    assert "Kathiyawadi" in prompt and "Surti" in prompt and "regional" in prompt
+
+
+def test_tool_dates_accept_null_because_groq_rejects_it_otherwise():
+    from app.tools import SCHEMAS
+
+    for tool in SCHEMAS.standard_tools:
+        if "date" in tool.properties:
+            assert "null" in tool.properties["date"]["type"], tool.name
+
+
+def test_a_booking_accepts_the_spoken_service_name_and_stores_the_listed_one(tenants, db):
+    t = tenants["dr_shah_dental"]
+    tools = BookingTools(t, "c1", ConfirmGate(), db)
+    r = tools.propose("Aditya", "ચેકઅપ અને ક્લીનિંગ", "17:00", "2030-01-01")
+    assert r["ok"] and r["read_back"]["service"] == "Check-up and cleaning"
+    assert tools.propose("A", "nonsense", "17:00")["services"] == [s["name"] for s in t.services]
+    assert "say it as ચેકઅપ અને ક્લીનિંગ" in build_system_prompt(t)
+
+
+def test_gujarati_read_back_is_fixed_text_with_the_right_day_and_time(tenants, db):
+    from app import phrases
+
+    assert phrases.read_back("આદિત્ય", "રૂટ કેનાલ", "2026-12-11", "10:00", "2026-12-10") == (
+        "તો આદિત્ય, રૂટ કેનાલ માટે કાલે સવારે દસ વાગ્યે અપોઇન્ટમેન્ટ રાખું? હા કહેશો તો પાક્કું કરી દઉં.")
+    assert "આજે બપોરે બે વાગ્યે" in phrases.read_back("એ", "બી", "2026-12-10", "14:00", "2026-12-10")
+    assert "15 ડિસેમ્બરના રોજ રાત્રે સાડા નવ વાગ્યે" in phrases.read_back("એ", "બી", "2026-12-15", "21:30", "2026-12-10")
+    r = BookingTools(tenants["dr_shah_dental"], "c1", ConfirmGate(), db).propose("આદિત્ય", "Root canal", "10:00", "2030-01-01")
+    assert r["say"].startswith("તો આદિત્ય, રૂટ કેનાલ માટે 1 જાન્યુઆરીના રોજ સવારે દસ")
+
+
+def test_prompt_states_today_tomorrow_and_the_day_after_as_dates(tenants):
+    from datetime import datetime
+
+    t = tenants["dr_shah_dental"]
+    text = build_system_prompt(t, now=datetime(2026, 12, 10, 1, 13))
+    assert "Today is 2026-12-10, tomorrow (કાલે) is 2026-12-11 and the day after (પરમદિવસે) is 2026-12-12" in text

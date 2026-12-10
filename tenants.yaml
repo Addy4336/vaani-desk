@@ -1,0 +1,45 @@
+# One entry per business. The dialled number decides which business answers.
+# "numbers" holds the Plivo number(s) in digits only (no +). Fill in after the number is rented.
+tenants:
+  - id: dr_shah_dental
+    name: Dr Shah Dental Clinic
+    kind: dental clinic
+    numbers: []
+    default_language: gu
+    voice: male  # male or female (Tiny TTS voice)
+    timezone: Asia/Kolkata
+    hours: "Monday to Saturday, 10 AM to 7 PM. Closed Sunday."
+    address: "Navrangpura, Ahmedabad"
+    services:
+      - {name: "Check-up and cleaning", spoken: "ચેકઅપ અને ક્લીનિંગ", price_note: "starts at 500 rupees"}
+      - {name: "Root canal", spoken: "રૂટ કેનાલ", price_note: "doctor decides after examination"}
+      - {name: "Teeth whitening", spoken: "ટીથ વ્હાઇટનિંગ", price_note: "starts at 3000 rupees"}
+    slots: ["10:00", "11:00", "12:00", "15:00", "16:00", "17:00", "18:00"]
+    faqs:
+      - q: "Do you take insurance?"
+        a: "We accept cashless for a few insurers. Please carry your card and the clinic will confirm."
+      - q: "Is parking available?"
+        a: "Yes, there is parking in front of the building."
+    greeting:
+      gu: "નમસ્તે, ડૉક્ટર શાહ ડેન્ટલ ક્લિનિકમાં આપનું સ્વાગત છે. હું અપોઇન્ટમેન્ટમાં મદદ કરી શકું છું. કહો, શું જોઈએ?"
+      hi: "नमस्ते, डॉक्टर शाह डेंटल क्लिनिक में आपका स्वागत है। मैं अपॉइंटमेंट में मदद कर सकती हूँ। बताइए, क्या चाहिए?"
+      en: "Hello, welcome to Dr Shah Dental Clinic. I can help you book an appointment. How can I help?"
+
+  - id: spice_route_cafe
+    name: Spice Route Cafe
+    kind: restaurant
+    numbers: []
+    default_language: hi
+    timezone: Asia/Kolkata
+    hours: "Every day, 11 AM to 11 PM."
+    address: "SG Highway, Ahmedabad"
+    services:
+      - {name: "Table booking", price_note: "free, held for 15 minutes"}
+    slots: ["19:00", "19:30", "20:00", "20:30", "21:00"]
+    faqs:
+      - q: "Is it pure vegetarian?"
+        a: "Yes, the cafe is pure vegetarian, with Jain options on request."
+    greeting:
+      gu: "નમસ્તે, સ્પાઇસ રૂટ કાફેમાં આપનું સ્વાગત છે. ટેબલ બુક કરવામાં મદદ કરું?"
+      hi: "नमस्ते, स्पाइस रूट कैफ़े में आपका स्वागत है। टेबल बुक करने में मदद करूँ?"
+      en: "Hello, welcome to Spice Route Cafe. Shall I help you book a table?"

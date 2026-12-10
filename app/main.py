@@ -1,0 +1,134 @@
+"""HTTP + websocket entry points.
+
+POST/GET /answer  -> Plivo asks what to do with a new call. We pick the tenant by dialled number,
+                     run spend guards, and answer with <Stream> XML (or a polite spoken refusal).
+WS       /ws      -> Plivo audio stream, one Pipecat pipeline per call.
+GET      /health, /api/calls, /api/bookings, /dashboard (token protected).
+"""
+
+from __future__ import annotations
+
+import hmac
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Request, WebSocket
+from fastapi.responses import HTMLResponse, Response
+from loguru import logger
+
+load_dotenv()
+
+from app import guard, plivo_xml, store  # noqa: E402
+from app.config import load_tenants, tenant_for_number  # noqa: E402
+
+app = FastAPI(title="VaaniDesk")
+tenants = load_tenants(os.getenv("TENANTS_FILE", "tenants.yaml"))
+XML = "application/xml"
+
+if os.getenv("TTS_PROVIDER") == "tiny":
+    from app import tiny_tts
+
+    tiny_tts.warm(tenants.values())
+
+if os.getenv("ENABLE_WEBRTC") == "1":
+    from app import webrtc
+
+    webrtc.mount(app, tenants)
+
+
+def public_base(request: Request) -> str:
+    return os.getenv("PUBLIC_BASE_URL") or f"https://{request.headers.get('host')}"
+
+
+async def _params(request: Request) -> dict:
+    if request.method == "POST":
+        form = await request.form()
+        return {k: str(v) for k, v in form.items()}
+    return dict(request.query_params)
+
+
+@app.get("/health")
+async def health():
+    return {"ok": True, "tenants": list(tenants)}
+
+
+@app.api_route("/answer", methods=["GET", "POST"])
+async def answer(request: Request):
+    p = await _params(request)
+    if os.getenv("VALIDATE_PLIVO_SIGNATURE", "1") == "1":
+        url = f"{public_base(request)}{request.url.path}"
+        ok = plivo_xml.signature_valid(
+            url,
+            request.headers.get("X-Plivo-Signature-V3-Nonce", ""),
+            request.headers.get("X-Plivo-Signature-V3", ""),
+            os.getenv("PLIVO_AUTH_TOKEN", ""),
+            p if request.method == "POST" else None,
+        )
+        if not ok:
+            logger.warning("rejected /answer: bad Plivo signature")
+            raise HTTPException(status_code=403, detail="invalid signature")
+
+    to, caller, call_uuid = p.get("To", ""), p.get("From", ""), p.get("CallUUID", "")
+    tenant = tenant_for_number(tenants, to)
+    if tenant is None:
+        return Response(plivo_xml.speak_xml("This number is not in service. Thank you."), media_type=XML)
+
+    allowed, reason = guard.check(caller)
+    if not allowed:
+        logger.info(f"refused call {call_uuid}: {reason}")
+        return Response(plivo_xml.speak_xml("Sorry, we are unable to take your call right now. Please try again later."), media_type=XML)
+
+    digits = "".join(c for c in caller if c.isdigit())
+    token = plivo_xml.make_token(token_secret(), tenant.id, store.caller_hash(caller), digits[-4:], call_uuid)
+    return Response(plivo_xml.stream_xml(plivo_xml.ws_url(public_base(request), token)), media_type=XML)
+
+
+def token_secret() -> str:
+    return os.getenv("STREAM_TOKEN_SECRET") or os.getenv("PLIVO_AUTH_TOKEN", "")
+
+
+@app.websocket("/ws/{token}")
+async def ws(websocket: WebSocket, token: str):
+    claims = plivo_xml.read_token(token_secret(), token)
+    tenant = tenants.get(claims["t"]) if claims else None
+    if tenant is None:
+        logger.warning("rejecting stream: bad or expired token")
+        await websocket.close(code=1008)
+        return
+    await websocket.accept()
+    from pipecat.runner.utils import parse_telephony_websocket
+
+    transport_type, data = await parse_telephony_websocket(websocket)
+    if transport_type != "plivo":
+        await websocket.close(code=1008)
+        return
+    from app.bot import plivo_transport, run_bot
+
+    call_id = data.get("call_id") or claims["u"]
+    await run_bot(plivo_transport(websocket, data["stream_id"], call_id), call_id, tenant, claims["c"], claims["l"])
+
+
+def _auth(request: Request) -> None:
+    token = os.getenv("DASHBOARD_TOKEN", "")
+    given = request.query_params.get("token", "") or request.headers.get("x-dashboard-token", "")
+    if not token or not hmac.compare_digest(token, given):
+        raise HTTPException(status_code=401, detail="unauthorized")
+
+
+@app.get("/api/calls")
+async def api_calls(request: Request):
+    _auth(request)
+    return store.recent_calls()
+
+
+@app.get("/api/bookings")
+async def api_bookings(request: Request):
+    _auth(request)
+    return store.recent_bookings()
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+async def dashboard(request: Request):
+    _auth(request)
+    return HTMLResponse((Path(__file__).parent / "dashboard.html").read_text(encoding="utf-8"))

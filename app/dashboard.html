@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>VaaniDesk</title>
+<style>body{font-family:system-ui;margin:24px;background:#0f1420;color:#e9edf5}h1{font-size:22px}table{border-collapse:collapse;width:100%;margin:12px 0 28px}
+td,th{border-bottom:1px solid #2b3550;padding:6px 10px;text-align:left;font-size:14px}th{color:#9aa6bd}.k{display:inline-block;background:#171e2e;border-radius:10px;padding:10px 16px;margin-right:12px}</style>
+<h1>VaaniDesk: calls and bookings</h1><div id="kpi"></div>
+<h2>Calls</h2><table id="calls"></table><h2>Bookings</h2><table id="bookings"></table>
+<script>
+const t=new URLSearchParams(location.search).get('token')||'';
+const h={headers:{'x-dashboard-token':t}};
+const fmt=x=>x?new Date(x*1000).toLocaleString():'';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function load(){
+ const [c,b]=await Promise.all([fetch('/api/calls',h).then(r=>r.json()),fetch('/api/bookings',h).then(r=>r.json())]);
+ const mins=c.reduce((a,x)=>a+(x.seconds||0),0)/60, booked=c.filter(x=>x.outcome==='booked').length;
+ kpi.innerHTML=`<span class=k>${c.length} calls</span><span class=k>${mins.toFixed(1)} min</span><span class=k>${booked} booked</span>`;
+ calls.innerHTML='<tr><th>Started</th><th>Business</th><th>Caller</th><th>Sec</th><th>Outcome</th><th>Languages</th></tr>'+c.map(x=>`<tr><td>${fmt(x.started)}</td><td>${esc(x.tenant)}</td><td>xxxx${esc(x.caller_tail)}</td><td>${Math.round(x.seconds||0)}</td><td>${esc(x.outcome)}</td><td>${esc(x.lang_stats)}</td></tr>`).join('');
+ bookings.innerHTML='<tr><th>Business</th><th>Day</th><th>Slot</th><th>Name</th><th>Service</th></tr>'+b.map(x=>`<tr><td>${esc(x.tenant)}</td><td>${esc(x.day)}</td><td>${esc(x.slot)}</td><td>${esc(x.name)}</td><td>${esc(x.service)}</td></tr>`).join('');
+}
+load();setInterval(load,10000);
+</script>
