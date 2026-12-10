@@ -1,13 +1,14 @@
 """Browser test bench: SmallWebRTC offer endpoint + Pipecat's prebuilt test page, running the real bot.
 
 Off unless ENABLE_WEBRTC=1; ECHO=1 swaps the bot for a plain echo. The tenant comes from the offer's
-request_data.tenant_id (default: first tenant in tenants.yaml).
+request_data.tenant_id (default: the first agent, from Supabase or tenants.yaml).
 shortcut: /api/offer is unauthenticated and skips the spend guard (MAX_CALL_SECONDS still caps each
 session), fine on localhost, add the signed-token check (plivo_xml.read_token) before exposing it.
 """
 
 import os
 import uuid
+from collections.abc import Awaitable, Callable
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from loguru import logger
@@ -69,7 +70,7 @@ async def run_echo(connection: SmallWebRTCConnection, tenant: Tenant | None = No
     logger.info("echo session ended")
 
 
-def mount(app: FastAPI, tenants: dict[str, Tenant]) -> None:
+def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]]) -> None:
     handler = SmallWebRTCRequestHandler()
 
     # The prebuilt client calls /start, then posts its offer to /sessions/{id}/api/offer.
@@ -82,6 +83,7 @@ def mount(app: FastAPI, tenants: dict[str, Tenant]) -> None:
     async def offer(request: SmallWebRTCRequest, background_tasks: BackgroundTasks, session_id: str | None = None):
         data = request.request_data or {}
         wanted = data.get("tenant_id") if isinstance(data, dict) else None
+        tenants = await get_tenants()
         tenant = tenants.get(wanted) if wanted else next(iter(tenants.values()))
         if tenant is None:
             raise HTTPException(status_code=404, detail="unknown tenant")

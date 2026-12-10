@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import httpx
 import yaml
+from loguru import logger
 
 LANGS = ("gu", "hi", "en")
 LANG_NAMES = {"gu": "Gujarati", "hi": "Hindi", "en": "English"}
@@ -54,8 +57,42 @@ def _clean(text: str, limit: int = 400) -> str:
 
 def load_tenants(path: str | Path = "tenants.yaml") -> dict[str, Tenant]:
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    return parse_tenants(raw.get("tenants", []))
+
+
+_SUPABASE_TTL = 10.0  # seconds: an edit in the builder reaches the next call within this
+_supabase_cache: tuple[float, dict[str, Tenant]] = (0.0, {})
+
+
+def supabase_tenants() -> dict[str, Tenant] | None:
+    """Agents from Supabase when SUPABASE_URL is set, else None. On a fetch error the last good copy is kept."""
+    global _supabase_cache
+    url, key = os.getenv("SUPABASE_URL", ""), os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    if not url or not key:
+        return None
+    fetched_at, cached = _supabase_cache
+    if cached and time.monotonic() - fetched_at < _SUPABASE_TTL:
+        return cached
+    try:
+        r = httpx.get(
+            f"{url.rstrip('/')}/rest/v1/agents",
+            params={"select": "slug,config,phone_routes(number)", "order": "created_at"},
+            headers={"apikey": key, "Authorization": f"Bearer {key}"},
+            timeout=3,
+        )
+        r.raise_for_status()
+        rows = [{**a["config"], "id": a["slug"], "numbers": [p["number"] for p in a.get("phone_routes") or []]} for a in r.json()]
+        _supabase_cache = (time.monotonic(), parse_tenants(rows))
+    except Exception as e:  # a bad row or a network blip must not take calls down
+        logger.warning(f"supabase agents not refreshed: {e}")
+        if not cached:
+            return None
+    return _supabase_cache[1]
+
+
+def parse_tenants(entries: list[dict]) -> dict[str, Tenant]:
     out: dict[str, Tenant] = {}
-    for t in raw.get("tenants", []):
+    for t in entries:
         lang = t.get("default_language", "en")
         if lang not in LANGS:
             raise ValueError(f"tenant {t.get('id')}: default_language must be one of {LANGS}")

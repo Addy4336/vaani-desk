@@ -181,6 +181,32 @@ def test_preload_builds_nothing_that_needs_the_network_or_a_key(monkeypatch):
     services.preload(load_tenants("tenants.yaml"))
 
 
+def test_supabase_agents_become_tenants_and_a_failed_refresh_keeps_the_last_copy(monkeypatch):
+    import httpx
+
+    from app import config
+
+    rows = [{"slug": "lab_one", "config": {"name": "Lab One", "default_language": "gu", "greeting": {"gu": "નમસ્તે"}}, "phone_routes": [{"number": "912212345678"}]}]
+    calls = []
+
+    def fake_get(url, **kw):
+        calls.append(url)
+        if len(calls) > 1:
+            raise httpx.ConnectError("down")
+        return httpx.Response(200, json=rows, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(config.httpx, "get", fake_get)
+    monkeypatch.setattr(config, "_supabase_cache", (0.0, {}))
+    assert config.supabase_tenants() is None  # not configured: the caller falls back to tenants.yaml
+    monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "k")
+
+    t = config.supabase_tenants()["lab_one"]
+    assert t.greeting_for("gu") == "નમસ્તે" and tenant_for_number({"lab_one": t}, "+91 22 1234 5678") is t
+    monkeypatch.setattr(config, "_SUPABASE_TTL", 0)
+    assert config.supabase_tenants()["lab_one"] is t and len(calls) == 2  # refresh failed, last good copy served
+
+
 def test_propose_refuses_an_empty_name_so_the_bot_has_to_ask(tenants, db):
     r = BookingTools(tenants["dr_shah_dental"], "c", ConfirmGate(), db).propose(" ", "Check-up and cleaning", "10:00")
     assert r["ok"] is False and r["error"] == "name_missing"

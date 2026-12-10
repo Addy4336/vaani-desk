@@ -20,11 +20,18 @@ from loguru import logger
 load_dotenv()
 
 from app import guard, plivo_xml, store  # noqa: E402
-from app.config import load_tenants, tenant_for_number  # noqa: E402
+from app.config import load_tenants, supabase_tenants, tenant_for_number  # noqa: E402
 
 app = FastAPI(title="VaaniDesk")
-tenants = load_tenants(os.getenv("TENANTS_FILE", "tenants.yaml"))
+tenants = load_tenants(os.getenv("TENANTS_FILE", "tenants.yaml"))  # fallback when Supabase is not configured
 XML = "application/xml"
+
+
+async def current_tenants() -> dict:
+    """Agents as they are now: Supabase (cached a few seconds) when configured, else tenants.yaml."""
+    import asyncio
+
+    return await asyncio.to_thread(supabase_tenants) or tenants
 
 if os.getenv("TTS_PROVIDER") == "tiny":
     from app import tiny_tts
@@ -56,7 +63,7 @@ async def _preload() -> None:
 if os.getenv("ENABLE_WEBRTC") == "1":
     from app import webrtc
 
-    webrtc.mount(app, tenants)
+    webrtc.mount(app, current_tenants)
 
 
 def public_base(request: Request) -> str:
@@ -72,7 +79,7 @@ async def _params(request: Request) -> dict:
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "tenants": list(tenants)}
+    return {"ok": True, "tenants": list(await current_tenants())}
 
 
 @app.api_route("/answer", methods=["GET", "POST"])
@@ -92,7 +99,7 @@ async def answer(request: Request):
             raise HTTPException(status_code=403, detail="invalid signature")
 
     to, caller, call_uuid = p.get("To", ""), p.get("From", ""), p.get("CallUUID", "")
-    tenant = tenant_for_number(tenants, to)
+    tenant = tenant_for_number(await current_tenants(), to)
     if tenant is None:
         return Response(plivo_xml.speak_xml("This number is not in service. Thank you."), media_type=XML)
 
@@ -113,7 +120,7 @@ def token_secret() -> str:
 @app.websocket("/ws/{token}")
 async def ws(websocket: WebSocket, token: str):
     claims = plivo_xml.read_token(token_secret(), token)
-    tenant = tenants.get(claims["t"]) if claims else None
+    tenant = (await current_tenants()).get(claims["t"]) if claims else None
     if tenant is None:
         logger.warning("rejecting stream: bad or expired token")
         await websocket.close(code=1008)
