@@ -207,6 +207,45 @@ def test_supabase_agents_become_tenants_and_a_failed_refresh_keeps_the_last_copy
     assert config.supabase_tenants()["lab_one"] is t and len(calls) == 2  # refresh failed, last good copy served
 
 
+def test_after_a_failed_refresh_it_waits_a_full_ttl_before_trying_again(monkeypatch):
+    import time
+
+    import httpx
+
+    from app import config
+
+    calls = []
+
+    def down(url, **kw):
+        calls.append(url)
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(config.httpx, "get", down)
+    monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "k")
+    monkeypatch.setattr(config, "_supabase_cache", (time.monotonic() - 1000, {"a": object()}))  # a stale good copy
+    for _ in range(3):
+        assert "a" in config.supabase_tenants()
+    assert len(calls) == 1  # one try, then the last good copy for a full TTL: callers do not each wait on a dead Supabase
+
+
+def test_one_broken_supabase_agent_is_skipped_and_the_others_keep_answering(monkeypatch):
+    import httpx
+
+    from app import config
+
+    rows = [
+        {"slug": "bad_lang", "config": {"name": "Bad", "default_language": "fr"}, "phone_routes": []},
+        {"slug": "no_name", "config": {}, "phone_routes": []},
+        {"slug": "good", "config": {"name": "Good", "default_language": "gu"}, "phone_routes": []},
+    ]
+    monkeypatch.setattr(config.httpx, "get", lambda url, **kw: httpx.Response(200, json=rows, request=httpx.Request("GET", url)))
+    monkeypatch.setattr(config, "_supabase_cache", (0.0, {}))
+    monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "k")
+    assert list(config.supabase_tenants()) == ["good"]
+
+
 def test_propose_refuses_an_empty_name_so_the_bot_has_to_ask(tenants, db):
     r = BookingTools(tenants["dr_shah_dental"], "c", ConfirmGate(), db).propose(" ", "Check-up and cleaning", "10:00")
     assert r["ok"] is False and r["error"] == "name_missing"

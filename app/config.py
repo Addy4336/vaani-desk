@@ -71,8 +71,8 @@ def supabase_tenants() -> dict[str, Tenant] | None:
     if not url or not key:
         return None
     fetched_at, cached = _supabase_cache
-    if cached and time.monotonic() - fetched_at < _SUPABASE_TTL:
-        return cached
+    if fetched_at and time.monotonic() - fetched_at < _SUPABASE_TTL:
+        return cached or None
     try:
         r = httpx.get(
             f"{url.rstrip('/')}/rest/v1/agents",
@@ -82,41 +82,52 @@ def supabase_tenants() -> dict[str, Tenant] | None:
         )
         r.raise_for_status()
         rows = [{**a["config"], "id": a["slug"], "numbers": [p["number"] for p in a.get("phone_routes") or []]} for a in r.json()]
-        _supabase_cache = (time.monotonic(), parse_tenants(rows))
-    except Exception as e:  # a bad row or a network blip must not take calls down
+        _supabase_cache = (time.monotonic(), parse_tenants(rows, skip_bad=True))
+    except Exception as e:  # a network blip must not take calls down
         logger.warning(f"supabase agents not refreshed: {e}")
-        if not cached:
-            return None
-    return _supabase_cache[1]
+        _supabase_cache = (time.monotonic(), cached)  # keep the last good copy and wait a full TTL before retrying
+    return _supabase_cache[1] or None
 
 
-def parse_tenants(entries: list[dict]) -> dict[str, Tenant]:
+def parse_tenants(entries: list[dict], skip_bad: bool = False) -> dict[str, Tenant]:
+    """skip_bad: one business's broken config is logged and left out, so it cannot take the others down."""
     out: dict[str, Tenant] = {}
     for t in entries:
-        lang = t.get("default_language", "en")
-        if lang not in LANGS:
-            raise ValueError(f"tenant {t.get('id')}: default_language must be one of {LANGS}")
-        tenant = Tenant(
-            id=str(t["id"]),
-            name=_clean(t["name"], 80),
-            kind=_clean(t.get("kind", "business"), 60),
-            numbers=tuple(d for n in [*(t.get("numbers") or []), *os.getenv(f"NUMBERS_{str(t['id']).upper()}", "").split(",")] if (d := digits(n))),  # the env var keeps a rented number out of git
-            default_language=lang,
-            timezone=t.get("timezone", "Asia/Kolkata"),
-            hours=_clean(t.get("hours", "")),
-            address=_clean(t.get("address", "")),
-            services=tuple({"name": _clean(s["name"], 80), "price_note": _clean(s.get("price_note", ""), 120), "spoken": _clean(s.get("spoken", ""), 80)} for s in t.get("services", [])),
-            slots=tuple(str(s) for s in t.get("slots", [])),
-            faqs=tuple({"q": _clean(f["q"]), "a": _clean(f["a"])} for f in t.get("faqs", [])),
-            greeting={k: _clean(v, 300) for k, v in (t.get("greeting") or {}).items()},
-            voice=t.get("voice", "male"),
-        )
-        if tenant.voice not in ("male", "female"):
-            raise ValueError(f"tenant {tenant.id}: voice must be male or female")
+        try:
+            tenant = _build_tenant(t)
+        except (KeyError, ValueError, TypeError, AttributeError) as e:
+            if not skip_bad:
+                raise
+            logger.warning(f"skipping agent {t.get('id')}: {type(e).__name__}: {e}")
+            continue
         if tenant.id in out:
             raise ValueError(f"duplicate tenant id {tenant.id}")
         out[tenant.id] = tenant
     return out
+
+
+def _build_tenant(t: dict) -> Tenant:
+    lang = t.get("default_language", "en")
+    if lang not in LANGS:
+        raise ValueError(f"tenant {t.get('id')}: default_language must be one of {LANGS}")
+    tenant = Tenant(
+        id=str(t["id"]),
+        name=_clean(t["name"], 80),
+        kind=_clean(t.get("kind", "business"), 60),
+        numbers=tuple(d for n in [*(t.get("numbers") or []), *os.getenv(f"NUMBERS_{str(t['id']).upper()}", "").split(",")] if (d := digits(n))),  # the env var keeps a rented number out of git
+        default_language=lang,
+        timezone=t.get("timezone", "Asia/Kolkata"),
+        hours=_clean(t.get("hours", "")),
+        address=_clean(t.get("address", "")),
+        services=tuple({"name": _clean(s["name"], 80), "price_note": _clean(s.get("price_note", ""), 120), "spoken": _clean(s.get("spoken", ""), 80)} for s in t.get("services", [])),
+        slots=tuple(str(s) for s in t.get("slots", [])),
+        faqs=tuple({"q": _clean(f["q"]), "a": _clean(f["a"])} for f in t.get("faqs", [])),
+        greeting={k: _clean(v, 300) for k, v in (t.get("greeting") or {}).items()},
+        voice=t.get("voice", "male"),
+    )
+    if tenant.voice not in ("male", "female"):
+        raise ValueError(f"tenant {tenant.id}: voice must be male or female")
+    return tenant
 
 
 def tenant_for_number(tenants: dict[str, Tenant], dialled: str) -> Tenant | None:

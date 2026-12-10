@@ -79,7 +79,7 @@ async def _params(request: Request) -> dict:
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "tenants": list(await current_tenants())}
+    return {"ok": True, "agents": len(await current_tenants())}  # a count only: slugs would list our customers
 
 
 @app.api_route("/answer", methods=["GET", "POST"])
