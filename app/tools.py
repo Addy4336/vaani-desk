@@ -24,7 +24,7 @@ SCHEMAS = ToolsSchema(
             name="propose_booking",
             description="Propose a booking with the caller's details. This does NOT book anything. Read the details back to the caller and wait for their yes.",
             properties={
-                "name": {"type": "string", "description": "Caller's name"},
+                "name": {"type": "string", "description": "The caller's own name, as they said it. Ask for it first; never a placeholder such as unknown"},
                 "service": {"type": "string", "description": "One of the listed services"},
                 "slot": {"type": "string", "description": "A free time such as 17:00"},
                 "date": {"type": ["string", "null"], "description": "YYYY-MM-DD. Omit or null for today."},
@@ -53,6 +53,8 @@ class BookingTools:
         return {"date": day, "free": store.free_slots(self.tenant.slots, self.tenant.id, day, self.db_path)}
 
     def propose(self, name: str, service: str, slot: str, date: str | None = None) -> dict:
+        if not name.strip():
+            return {"ok": False, "error": "name_missing", "next": "Ask the caller for their name, then call propose_booking again."}
         day = date or self._today()
         names = {s["name"].lower(): s["name"] for s in self.tenant.services}
         names.update({s["spoken"].lower(): s["name"] for s in self.tenant.services if s["spoken"]})

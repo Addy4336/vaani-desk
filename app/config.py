@@ -115,7 +115,7 @@ def build_system_prompt(t: Tenant, now: datetime | None = None) -> str:
         "the tools as YYYY-MM-DD, using exactly these. Never offer a time that has already passed today.\n"
         f"FACTS (only these are true): hours: {t.hours} Services: {services}. {faqs}\n"
         f"Free appointment times are only: {', '.join(t.slots)}. Never invent prices, doctors, discounts or times.\n"
-        "BOOKING: collect the caller's name, the service, and one of the free times. Map what the caller says to the closest listed "
+        "BOOKING: collect the caller's name (always ask for it; never use a placeholder like unknown), the service, and one of the free times. Map what the caller says to the closest listed "
         "service. Then call propose_booking and say nothing to the caller until it returns ok: never read details back or ask "
         "to confirm before that. Then read the details back and ask the caller to say yes (when a tool result has a "
         "\"say\" field, speak exactly that text and nothing more). Only after the caller clearly says yes in their next "

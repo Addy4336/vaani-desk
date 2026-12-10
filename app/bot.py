@@ -18,6 +18,7 @@ from pipecat.processors.aggregators.llm_response_universal import LLMContextAggr
 from pipecat.serializers.plivo import PlivoFrameSerializer
 from pipecat.turns.user_mute import MuteUntilFirstBotCompleteUserMuteStrategy
 from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
+from pipecat.turns.user_start.vad_user_turn_start_strategy import VADUserTurnStartStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
 from pipecat.workers.runner import WorkerRunner
@@ -76,7 +77,10 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
     user_agg, assistant_agg = LLMContextAggregatorPair(
         context, user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer(), user_mute_strategies=[MuteUntilFirstBotCompleteUserMuteStrategy()],
             # shortcut: smart-turn v3 has no Gujarati, so a plain pause timer ends the caller's turn; tune the 0.8 s by ear.
-            user_turn_strategies=UserTurnStrategies(stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.8)]),
+            user_turn_strategies=UserTurnStrategies(
+                start=[VADUserTurnStartStrategy()],  # not the transcript start: a late Deepgram result after the turn ended started a phantom turn and stalled the reply 5 s
+                stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.8)],
+            ),
         )
     )
 

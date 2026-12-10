@@ -179,3 +179,8 @@ def test_preload_builds_nothing_that_needs_the_network_or_a_key(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "x")
     monkeypatch.setenv("SARVAM_API_KEY", "x")
     services.preload(load_tenants("tenants.yaml"))
+
+
+def test_propose_refuses_an_empty_name_so_the_bot_has_to_ask(tenants, db):
+    r = BookingTools(tenants["dr_shah_dental"], "c", ConfirmGate(), db).propose(" ", "Check-up and cleaning", "10:00")
+    assert r["ok"] is False and r["error"] == "name_missing"
