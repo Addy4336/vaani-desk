@@ -9,3 +9,4 @@ def _no_provider_env_from_dotenv(monkeypatch):
     for name in ("STT_PROVIDER", "TTS_PROVIDER", "LLM_PROVIDER", "PHONE_TTS", "KOYAL_VOICE_ID"):
         monkeypatch.setenv(name, "")
     monkeypatch.setenv("ENABLE_WEBRTC", "0")
+    monkeypatch.setenv("WARM_ON_START", "0")

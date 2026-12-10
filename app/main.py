@@ -31,6 +31,28 @@ if os.getenv("TTS_PROVIDER") == "tiny":
 
     tiny_tts.warm(tenants.values())
 
+@app.on_event("startup")
+async def _preload() -> None:
+    """The first call after a start otherwise waits about 7 s (measured on a real call) for these imports, in silence."""
+    if os.getenv("WARM_ON_START", "1") != "1":
+        return
+    import asyncio
+
+    from app import services
+
+    def load() -> None:
+        from app import bot  # noqa: F401  (Pipecat, Silero, the pipeline)
+        from pipecat.runner.utils import parse_telephony_websocket  # noqa: F401
+
+        try:
+            services.preload(tenants)
+        except Exception as e:  # a missing key must not stop the server: calls report it by name
+            logger.warning(f"preload skipped: {e}")
+
+    await asyncio.to_thread(load)
+    logger.info("preloaded: first call starts warm")
+
+
 if os.getenv("ENABLE_WEBRTC") == "1":
     from app import webrtc
 

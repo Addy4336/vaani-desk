@@ -164,3 +164,18 @@ def test_prompt_states_today_tomorrow_and_the_day_after_as_dates(tenants):
     t = tenants["dr_shah_dental"]
     text = build_system_prompt(t, now=datetime(2026, 12, 10, 1, 13))
     assert "Today is 2026-12-10, tomorrow (કાલે) is 2026-12-11 and the day after (પરમદિવસે) is 2026-12-12" in text
+
+
+def test_numbers_can_come_from_the_environment(monkeypatch, tmp_path):
+    monkeypatch.setenv("NUMBERS_DR_SHAH_DENTAL", "+91 22 1234 5678, ")
+    tenants = load_tenants("tenants.yaml")
+    assert tenant_for_number(tenants, "912212345678").id == "dr_shah_dental"
+    assert tenant_for_number(tenants, "") is None
+
+
+def test_preload_builds_nothing_that_needs_the_network_or_a_key(monkeypatch):
+    from app import services
+
+    monkeypatch.setenv("GROQ_API_KEY", "x")
+    monkeypatch.setenv("SARVAM_API_KEY", "x")
+    services.preload(load_tenants("tenants.yaml"))

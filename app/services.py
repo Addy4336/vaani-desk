@@ -72,6 +72,13 @@ def missing_env() -> list[str]:
     return list(dict.fromkeys(k for k in need if not os.getenv(k)))
 
 
+def preload(tenants) -> None:
+    """Import and build everything a call uses once at startup, so no caller waits for it. Builds are local: no request, no cost."""
+    first = next(iter(tenants.values()))
+    build_llm("warm-up")
+    build_stt(first)  # Tiny TTS is warmed separately in main; Koyal is a plain HTTP client
+
+
 def build_stt(tenant: Tenant):
     if stt_vendor() == "deepgram":  # speech-to-text only; VOICE_PROVIDERS and TTS_PROVIDER stay as set
         from pipecat.services.deepgram.stt import DeepgramSTTService

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -62,7 +63,7 @@ def load_tenants(path: str | Path = "tenants.yaml") -> dict[str, Tenant]:
             id=str(t["id"]),
             name=_clean(t["name"], 80),
             kind=_clean(t.get("kind", "business"), 60),
-            numbers=tuple(digits(n) for n in t.get("numbers") or []),
+            numbers=tuple(d for n in [*(t.get("numbers") or []), *os.getenv(f"NUMBERS_{str(t['id']).upper()}", "").split(",")] if (d := digits(n))),  # the env var keeps a rented number out of git
             default_language=lang,
             timezone=t.get("timezone", "Asia/Kolkata"),
             hours=_clean(t.get("hours", "")),
