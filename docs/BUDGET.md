@@ -14,3 +14,27 @@
 | 2026-12-09 | Azure F0, Tiny TTS, Groq free tier | ₹0 | - | - |
 | 2026-12-10 | India local voice number rented, KYC approved (user did it in the Plivo console; ₹200 rental reported by user) | ~₹200 | Plivo | ₹764 (the other ~₹36 of the drop is unexplained: check the Plivo usage page) |
 | 2026-12-10 | Gemini `gemini-3.5-flash-lite` as the LLM (free AI Studio tier) | ₹0 | Google | - |
+| 2026-12-10 | Koyal listening test: 2 Gujarati voices x 5 lines (700 characters, HTTP stream API) | ~₹0.45 estimated at ₹0.65 per 1,000 characters (confirm on the Plivo usage page) | Plivo | ~₹763.5 |
+| 2026-12-10 | Koyal adapter check through the real service: 1 sentence, 42 characters | ~₹0.03 estimated | Plivo | ~₹763.4 |
+
+## Phone-call cost plan (decided 2026-12-10)
+Koyal Hiren is the opt-in voice for **phone calls only** (`PHONE_TTS=koyal`). The browser bench and the default stay on Tiny (free).
+All figures are estimates from published rates; confirm each on the Plivo usage page after the first real calls.
+
+| Per 150 s call (the `MAX_CALL_SECONDS` cap) | Rs | Basis |
+|---|---|---|
+| Plivo carrier, inbound India | 0.95 | ₹0.38/min in 30 s pulses = 5 pulses. Audio streaming is included |
+| Koyal voice | 0.3 to 1.6 | ₹0.65 per 1,000 characters (about 400 to 700 spoken per call) or, if billed per minute, ₹0.65 x 2.5 min |
+| Deepgram STT | 0 | $200 signup credit |
+| Gemini free tier, Tiny, hosting (laptop/Oracle free) | 0 | free |
+| **Total** | **about 1.3 to 2.6** | |
+
+| Money | Rs |
+|---|---|
+| Balance now | ~763 |
+| Number rental renews (₹200/month, first renewal about 10 Jan) | -200 |
+| Reserve for debugging, failed and test calls | -150 |
+| **Available for demo calls** | **~410** |
+
+At the worst case (₹2.6) that is about 150 calls; at ₹1.4 about 290. **Plan: at most 100 phone calls (about ₹260 worst case)**, which leaves about ₹150 spare. Guards already in the app: 150 s per call, 3 calls per caller per day, 40 minutes per day. Stop and re-plan if the usage page shows a per-call cost above ₹3.
+Sarvam (~₹99) stays untouched, for a special recruiter demo only.

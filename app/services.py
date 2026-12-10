@@ -138,8 +138,12 @@ def build_llm(system_prompt: str):
     )
 
 
-def build_tts(tenant: Tenant, sample_rate: int = SAMPLE_RATE):
+def build_tts(tenant: Tenant, sample_rate: int = SAMPLE_RATE, phone: bool = False):
     lang = tenant.default_language
+    if phone and _override("PHONE_TTS", "koyal"):  # Plivo's Koyal voice, paid per character: phone calls only, never the browser bench
+        from app.koyal_tts import KoyalTTSService
+
+        return KoyalTTSService(lang=lang, voice=tenant.voice, auth_id=os.environ["PLIVO_AUTH_ID"], auth_token=os.environ["PLIVO_AUTH_TOKEN"], sample_rate=sample_rate)
     if tts_vendor() == "tiny":  # open-source voice, any STT provider; tenant.voice picks male/female
         from app.tiny_tts import TinyTTSService
 

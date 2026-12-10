@@ -46,7 +46,7 @@ def plivo_transport(websocket: WebSocket, stream_id: str, call_id: str) -> FastA
     )
 
 
-async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, caller_tail: str, sample_rate: int = SAMPLE_RATE) -> None:
+async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, caller_tail: str, sample_rate: int = SAMPLE_RATE, phone: bool = False) -> None:
     store.start_call(call_id, tenant.id, caller_hash, caller_tail)
     gate = ConfirmGate()
     tools = BookingTools(tenant, call_id, gate)
@@ -92,7 +92,7 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
     async def on_assistant_turn_stopped(aggregator, message):
         logger.info(f"call {call_id} bot: {getattr(message, 'content', '')}")
 
-    pipeline = Pipeline([transport.input(), build_stt(tenant), user_agg, llm, build_tts(tenant, sample_rate), transport.output(), assistant_agg])
+    pipeline = Pipeline([transport.input(), build_stt(tenant), user_agg, llm, build_tts(tenant, sample_rate, phone), transport.output(), assistant_agg])
     worker = PipelineWorker(
         pipeline,
         params=PipelineParams(audio_in_sample_rate=sample_rate, audio_out_sample_rate=sample_rate, enable_metrics=True),

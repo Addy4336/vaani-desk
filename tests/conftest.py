@@ -6,6 +6,6 @@ def _no_provider_env_from_dotenv(monkeypatch):
     # Some tests reload app.main, which calls load_dotenv(): it never overrides a value that is already set,
     # so pinning the defaults here keeps the developer's real .env choices out of every test.
     monkeypatch.setenv("VOICE_PROVIDERS", "sarvam")
-    for name in ("STT_PROVIDER", "TTS_PROVIDER", "LLM_PROVIDER"):
+    for name in ("STT_PROVIDER", "TTS_PROVIDER", "LLM_PROVIDER", "PHONE_TTS", "KOYAL_VOICE_ID"):
         monkeypatch.setenv(name, "")
     monkeypatch.setenv("ENABLE_WEBRTC", "0")

@@ -106,7 +106,7 @@ async def ws(websocket: WebSocket, token: str):
     from app.bot import plivo_transport, run_bot
 
     call_id = data.get("call_id") or claims["u"]
-    await run_bot(plivo_transport(websocket, data["stream_id"], call_id), call_id, tenant, claims["c"], claims["l"])
+    await run_bot(plivo_transport(websocket, data["stream_id"], call_id), call_id, tenant, claims["c"], claims["l"], phone=True)
 
 
 def _auth(request: Request) -> None:

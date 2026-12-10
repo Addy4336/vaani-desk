@@ -1,5 +1,7 @@
 """VOICE_PROVIDERS picks which speech vendors a call uses. Built, never called: no keys, no network."""
 
+import asyncio
+
 import pytest
 
 from app import services
@@ -64,7 +66,6 @@ def test_azure_is_selected_and_reports_missing_env(monkeypatch):
 
 
 def test_tiny_tts_voice_comes_from_the_tenant_and_makes_audio(monkeypatch):
-    import asyncio
     from dataclasses import replace
 
     from pipecat.frames.frames import TTSAudioRawFrame
@@ -149,3 +150,68 @@ def test_gemini_llm_is_opt_in_and_needs_its_own_key(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "gemni")
     with pytest.raises(ValueError, match="LLM_PROVIDER"):
         services.missing_env()
+
+
+def _collect(gen):
+    async def run():
+        return [f async for f in gen]
+
+    loop = asyncio.new_event_loop()  # not asyncio.run: that clears the global loop other tests rely on (see test_api)
+    try:
+        return loop.run_until_complete(run())
+    finally:
+        loop.close()
+
+
+def test_koyal_is_phone_only_opt_in_and_refuses_unwired_voices(monkeypatch):
+    t = load_tenants("tenants.yaml")["dr_shah_dental"]
+    monkeypatch.setenv("PLIVO_AUTH_ID", "id")
+    monkeypatch.setenv("PLIVO_AUTH_TOKEN", "tok")
+    monkeypatch.setenv("TTS_PROVIDER", "tiny")
+    monkeypatch.setenv("PHONE_TTS", "koyal")
+    assert type(services.build_tts(t, 16000)).__name__ == "TinyTTSService"  # browser bench never uses the paid voice
+    assert type(services.build_tts(t, 8000, phone=True)).__name__ == "KoyalTTSService"
+    monkeypatch.setenv("PHONE_TTS", "")
+    assert type(services.build_tts(t, 8000, phone=True)).__name__ == "TinyTTSService"  # opt-in: off by default
+    monkeypatch.setenv("PHONE_TTS", "koyel")
+    with pytest.raises(ValueError, match="PHONE_TTS"):
+        services.build_tts(t, 8000, phone=True)
+    from app import koyal_tts
+
+    monkeypatch.delenv("PHONE_TTS")
+    with pytest.raises(ValueError, match="female"):
+        koyal_tts.voice_id("gu", "female")
+
+
+def test_koyal_sends_cleaned_text_and_counts_characters():
+
+    import httpx
+    from app.koyal_tts import KoyalTTSService
+
+    seen = {}
+
+    def handler(request):
+        seen["body"] = __import__("json").loads(request.content)
+        return httpx.Response(200, content=b"\x00\x01" * 24000)
+
+    svc = KoyalTTSService(lang="gu", voice="male", auth_id="id", auth_token="tok", sample_rate=8000,
+                          client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    svc._sample_rate = 8000  # a pipeline sets this at start
+    frames = _collect(svc.run_tts("નમસ્તે (Waiting for reply)", "ctx"))
+    assert seen["body"]["text"] == "નમસ્તે" and seen["body"]["language"] == "gu"
+    assert seen["body"]["output_format"]["encoding"] == "pcm_s16le" and svc._chars == len("નમસ્તે")
+    audio = [f for f in frames if type(f).__name__ == "TTSAudioRawFrame"]
+    assert audio and audio[0].sample_rate == 8000 and not any(type(f).__name__ == "ErrorFrame" for f in frames)
+
+
+def test_koyal_turns_a_refused_request_into_an_error_frame():
+
+    import httpx
+    from app.koyal_tts import KoyalTTSService
+    from pipecat.frames.frames import ErrorFrame
+
+    svc = KoyalTTSService(lang="gu", voice="male", auth_id="id", auth_token="tok", sample_rate=8000,
+                          client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(402, json={"code": "insufficient_credit"}))))
+    svc._sample_rate = 8000
+    frames = _collect(svc.run_tts("નમસ્તે", "ctx"))
+    assert any(isinstance(f, ErrorFrame) and "402" in f.error for f in frames)
