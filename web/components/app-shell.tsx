@@ -1,21 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { MenuIcon, MoonIcon, SunIcon } from "lucide-react";
+import { LogOutIcon, MenuIcon, MoonIcon, SunIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { listAgents } from "@/lib/agents-store";
+import { supabase } from "@/lib/supabase";
 import type { AgentConfig } from "@/lib/agent";
 
-function Rail({ agent, onNavigate }: { agent: AgentConfig | null; onNavigate?: () => void }) {
+// agent: the open agent; null when the organisation has none; undefined while loading or if the list failed.
+function Rail({ agent, onNavigate }: { agent: AgentConfig | null | undefined; onNavigate?: () => void }) {
   const path = usePathname();
-  const setup = agent ? `/agents/${agent.id}` : "/agents/new";
+  const router = useRouter();
+  const setup = agent ? `/agents/${agent.id}` : agent === null ? "/agents/new" : "/agents";
   const nav = [
     { href: setup, label: "Agent setup" },
-    { href: agent ? `${setup}#test-call` : "/agents/new", label: "Test call" },
+    { href: agent ? `${setup}#test-call` : setup, label: "Test call" },
     { href: "/calls", label: "Calls" },
     { href: "/bookings", label: "Bookings" },
     { href: "/phone-number", label: "Phone number" },
@@ -29,16 +32,17 @@ function Rail({ agent, onNavigate }: { agent: AgentConfig | null; onNavigate?: (
         </Link>
         <p className="mt-1.5 text-xs opacity-80">AI receptionist, Gujarati · Hindi · English</p>
       </div>
-      <div className="mx-4 mb-6 rounded-md border border-rail-foreground/35 p-3.5">
+      <Link href="/agents" onClick={onNavigate} className="mx-4 mb-6 block rounded-md border border-rail-foreground/35 p-3.5 outline-offset-2 hover:bg-black/10 focus-visible:outline-rail-foreground">
         {agent ? (
           <>
             <p className="font-heading text-[17px] font-bold leading-tight [font-stretch:85%]">{agent.name}</p>
             <p className="truncate text-[13px] opacity-85">{agent.address.split(",").slice(-2).join(",").trim() || agent.kind}</p>
           </>
         ) : (
-          <p className="text-[13px] opacity-85">No agent yet. Pick a template to start.</p>
+          <p className="text-[13px] opacity-85">{agent === null ? "No agent yet. Pick a template to start." : "Your agents"}</p>
         )}
-      </div>
+        <p className="mt-1.5 text-xs underline underline-offset-2 opacity-85">All agents</p>
+      </Link>
       <nav aria-label="Main">
         {nav.map((n) => {
           const on = n.label === "Agent setup" ? path.startsWith("/agents") : path === n.href;
@@ -57,9 +61,19 @@ function Rail({ agent, onNavigate }: { agent: AgentConfig | null; onNavigate?: (
           );
         })}
       </nav>
-      <div className="mt-auto flex items-center justify-between gap-2 px-6 text-xs opacity-85">
-        <span>Free plan · 3 phone calls of 3 min</span>
-        <ThemeToggle />
+      <div className="mt-auto grid gap-2 px-6 pt-6 text-xs">
+        <p className="opacity-85">Free plan · browser test calls</p>
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2 text-rail-foreground hover:bg-black/15 hover:text-rail-foreground"
+            onClick={async () => { await supabase.auth.signOut(); router.replace("/login"); }}
+          >
+            <LogOutIcon /> Sign out
+          </Button>
+          <ThemeToggle />
+        </div>
       </div>
     </div>
   );
@@ -82,13 +96,14 @@ function ThemeToggle() {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const [agent, setAgent] = useState<AgentConfig | null>(null);
+  const [agent, setAgent] = useState<AgentConfig | null | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const path = usePathname();
 
   useEffect(() => {
     const slug = path.match(/^\/agents\/([a-z0-9_]+)/)?.[1];
-    listAgents().then((list) => setAgent(list.find((a) => a.id === slug) ?? list[0] ?? null));
+    // no agent open: a neutral "Your agents" card (undefined), not the newest agent
+    listAgents().then((list) => setAgent(list.find((a) => a.id === slug) ?? (list.length ? undefined : null)), () => setAgent(undefined));
   }, [path]);
 
   return (

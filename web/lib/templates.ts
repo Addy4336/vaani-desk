@@ -1,6 +1,7 @@
 import type { AgentConfig } from "./agent";
 
-export type Template = { key: string; label: string; blurb: string; config: Omit<AgentConfig, "id" | "name"> & { name: string } };
+// example: the template's business name as written in each greeting, swapped for the real name on creation.
+export type Template = { key: string; label: string; blurb: string; example: Record<"gu" | "hi" | "en", string>; config: Omit<AgentConfig, "id" | "name"> & { name: string } };
 
 const base = { timezone: "Asia/Kolkata" as const };
 
@@ -9,6 +10,7 @@ export const templates: Template[] = [
     key: "lab",
     label: "Diagnostic lab",
     blurb: "Blood tests, home sample collection, report timings.",
+    example: { gu: "શાહ પેથોલોજી લેબ", hi: "शाह पैथोलॉजी लैब", en: "Shah Pathology Lab" },
     config: {
       ...base,
       name: "Shah Pathology Lab",
@@ -16,7 +18,7 @@ export const templates: Template[] = [
       default_language: "gu",
       voice: "male",
       hours: "Mon to Sat 7:00 to 20:00, Sunday 7:00 to 13:00",
-      address: "2nd floor, Sahjanand Complex, Navrangpura, Ahmedabad 380009",
+      address: "",
       services: [
         { name: "CBC (complete blood count)", spoken: "સીબીસી બ્લડ ટેસ્ટ", price_note: "₹350" },
         { name: "Thyroid profile (T3, T4, TSH)", spoken: "થાઇરોઇડ ટેસ્ટ", price_note: "₹550" },
@@ -30,7 +32,7 @@ export const templates: Template[] = [
         { q: "Do you take card or UPI?", a: "Yes, cash, card and UPI are all accepted." },
       ],
       greeting: {
-        gu: "નમસ્તે, શાહ પેથોલોજી લેબમાં આપનું સ્વાગત છે. કયો ટેસ્ટ કરાવવો છે?",
+        gu: "નમસ્તે, શાહ પેથોલોજી લેબ માં આપનું સ્વાગત છે. કયો ટેસ્ટ કરાવવો છે?",
         hi: "नमस्ते, शाह पैथोलॉजी लैब में आपका स्वागत है। कौन सा टेस्ट करवाना है?",
         en: "Hello, welcome to Shah Pathology Lab. Which test would you like to book?",
       },
@@ -40,6 +42,7 @@ export const templates: Template[] = [
     key: "dental",
     label: "Dental clinic",
     blurb: "Check-ups, cleaning, root canal consults.",
+    example: { gu: "ડૉ. શાહ ડેન્ટલ કેર", hi: "डॉ. शाह डेंटल केयर", en: "Dr Shah Dental Care" },
     config: {
       ...base,
       name: "Dr Shah Dental Care",
@@ -47,7 +50,7 @@ export const templates: Template[] = [
       default_language: "gu",
       voice: "female",
       hours: "Mon to Sat 10:00 to 13:30 and 17:00 to 20:30, Sunday closed",
-      address: "Shop 14, Shivalik Plaza, Satellite Road, Ahmedabad 380015",
+      address: "",
       services: [
         { name: "Dental check-up", spoken: "દાંતની તપાસ", price_note: "₹300 consultation" },
         { name: "Scaling and cleaning", spoken: "દાંતની સફાઈ", price_note: "₹1,200" },
@@ -60,8 +63,8 @@ export const templates: Template[] = [
         { q: "Do you treat children?", a: "Yes, children from age 4 are seen on weekday evenings." },
       ],
       greeting: {
-        gu: "નમસ્તે, ડૉ. શાહ ડેન્ટલ કેરમાં આપનું સ્વાગત છે. હું આપની શું મદદ કરી શકું?",
-        hi: "नमस्ते, डॉ. शाह डेंटल केयर में आपका स्वागत है। मैं आपकी क्या मदद कर सकती हूँ?",
+        gu: "નમસ્તે, ડૉ. શાહ ડેન્ટલ કેર માં આપનું સ્વાગત છે. હું આપની શું મદદ કરી શકું?",
+        hi: "नमस्ते, डॉ. शाह डेंटल केयर में आपका स्वागत है। बताइए, आपकी क्या सहायता की जाए?",
         en: "Hello, welcome to Dr Shah Dental Care. How can I help you today?",
       },
     },
@@ -70,6 +73,7 @@ export const templates: Template[] = [
     key: "realestate",
     label: "Real-estate office",
     blurb: "Site visits for flats and shops, budget questions.",
+    example: { gu: "પટેલ રિયલ્ટી", hi: "पटेल रियल्टी", en: "Patel Realty" },
     config: {
       ...base,
       name: "Patel Realty",
@@ -77,7 +81,7 @@ export const templates: Template[] = [
       default_language: "gu",
       voice: "male",
       hours: "Every day 10:00 to 19:00",
-      address: "B-402, Titanium City Centre, Prahlad Nagar, Ahmedabad 380015",
+      address: "",
       services: [
         { name: "2 BHK site visit, Gota", spoken: "ગોતામાં ટુ બીએચકે", price_note: "From ₹48 lakh" },
         { name: "3 BHK site visit, South Bopal", spoken: "બોપલમાં થ્રી બીએચકે", price_note: "From ₹82 lakh" },
@@ -89,7 +93,7 @@ export const templates: Template[] = [
         { q: "Is the project RERA registered?", a: "Yes, RERA numbers are shared at the site visit." },
       ],
       greeting: {
-        gu: "નમસ્તે, પટેલ રિયલ્ટીમાં આપનું સ્વાગત છે. આપ કયા વિસ્તારમાં ઘર શોધો છો?",
+        gu: "નમસ્તે, પટેલ રિયલ્ટી માં આપનું સ્વાગત છે. આપ કયા વિસ્તારમાં ઘર શોધો છો?",
         hi: "नमस्ते, पटेल रियल्टी में आपका स्वागत है। आप किस इलाके में घर देख रहे हैं?",
         en: "Hello, welcome to Patel Realty. Which area are you looking for a home in?",
       },
@@ -99,6 +103,7 @@ export const templates: Template[] = [
     key: "coaching",
     label: "Coaching class",
     blurb: "Batch enquiries, demo lectures, fee details.",
+    example: { gu: "જ્ઞાન એકેડમી", hi: "ज्ञान एकेडमी", en: "Gyan Academy" },
     config: {
       ...base,
       name: "Gyan Academy",
@@ -106,7 +111,7 @@ export const templates: Template[] = [
       default_language: "gu",
       voice: "female",
       hours: "Mon to Sat 8:00 to 20:00",
-      address: "3rd floor, Sun Complex, Maninagar, Ahmedabad 380008",
+      address: "",
       services: [
         { name: "Class 10 board batch (GSEB)", spoken: "ધોરણ ૧૦ બેચ", price_note: "₹28,000 per year" },
         { name: "Class 12 Science (JEE/NEET)", spoken: "ધોરણ ૧૨ સાયન્સ", price_note: "₹55,000 per year" },
@@ -118,7 +123,7 @@ export const templates: Template[] = [
         { q: "Can fees be paid in instalments?", a: "Yes, in three instalments." },
       ],
       greeting: {
-        gu: "નમસ્તે, જ્ઞાન એકેડમીમાં આપનું સ્વાગત છે. કયા ધોરણ માટે પૂછપરછ છે?",
+        gu: "નમસ્તે, જ્ઞાન એકેડમી માં આપનું સ્વાગત છે. કયા ધોરણ માટે પૂછપરછ છે?",
         hi: "नमस्ते, ज्ञान एकेडमी में आपका स्वागत है। किस कक्षा के लिए पूछना है?",
         en: "Hello, welcome to Gyan Academy. Which class are you asking about?",
       },

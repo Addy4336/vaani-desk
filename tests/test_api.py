@@ -101,7 +101,7 @@ def web(client, monkeypatch):
     loop.close()
 
     def offer(request_data=None):
-        body = {"sdp": sdp, "type": "offer", **({"request_data": request_data} if request_data else {})}
+        body = {"sdp": sdp, "type": "offer", **({"requestData": request_data} if request_data else {})}  # the key the real JS client sends
         return TestClient(main.app).post("/api/offer", json=body), calls
 
     return offer

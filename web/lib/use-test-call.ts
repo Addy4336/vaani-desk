@@ -67,7 +67,7 @@ export function useTestCall(slug: string) {
         state: "error",
         error: denied
           ? "Your browser blocked the microphone. Allow it in the address bar, then try again."
-          : "Could not reach the voice server. Is the bot running on this machine?",
+          : "We couldn't start the call. Check your internet and microphone, then try again.",
       }));
       await pc.disconnect().catch(() => {});
     }

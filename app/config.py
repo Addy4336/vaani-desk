@@ -143,7 +143,7 @@ def build_system_prompt(t: Tenant, now: datetime | None = None) -> str:
     services = "; ".join(s["name"] + (f" (say it as {s['spoken']})" if s["spoken"] else "") + (f" ({s['price_note']})" if s["price_note"] else "") for s in t.services)
     faqs = " ".join(f"Q: {f['q']} A: {f['a']}" for f in t.faqs)
     return (
-        f"You are the phone receptionist of {t.name}, a {t.kind} in {t.address}. "
+        f"You are the phone receptionist of {t.name}, a {t.kind}{f" in {t.address}" if t.address else ""}. "
         "You speak on a phone call, so keep every reply to one or two short sentences with no lists, markdown, or emojis. "
         "Ask for one missing detail at a time, never ask the same question twice in one reply, and do not say goodbye "
         "unless the caller ends the call.\n"

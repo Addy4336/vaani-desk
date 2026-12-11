@@ -9,7 +9,6 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { PageHeader } from "@/components/app-shell";
 import { TestCallPanel } from "@/components/test-call-panel";
@@ -19,6 +18,10 @@ import { useTestCall } from "@/lib/use-test-call";
 import type { AgentConfig, Lang } from "@/lib/agent";
 
 const steps = ["Business", "Services & hours", "Greeting", "Go live"] as const;
+// Service cells wrap long names (textareas) but stay one line of data: Enter does not add a line break.
+const cell = "min-h-8 resize-none px-1 py-1 sm:border-transparent sm:bg-transparent sm:hover:border-input sm:focus-visible:border-input";
+const cellLabel = "text-xs font-semibold text-muted-foreground sm:hidden";
+const noEnter = (e: React.KeyboardEvent) => { if (e.key === "Enter") e.preventDefault(); };
 
 function Module({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -34,7 +37,7 @@ function Module({ title, action, children }: { title: string; action?: React.Rea
 
 function Field({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
   return (
-    <div className="grid gap-1">
+    <div className="grid content-start gap-1">
       <Label htmlFor={id} className="text-xs font-semibold text-muted-foreground">{label}</Label>
       {children}
     </div>
@@ -46,21 +49,22 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
   const [agent, setAgent] = useState<AgentConfig | null | undefined>(undefined);
   const [step, setStep] = useState(1);
-  const [saved, setSaved] = useState<"saved" | "saving" | "error">("saved");
+  const [saved, setSaved] = useState<"idle" | "saved" | "saving" | "error">("idle");
   const { call, setCall, start, end } = useTestCall(slug);
   const [newSlot, setNewSlot] = useState("");
-  const first = useRef(true);
+  const dirty = useRef(false); // only a real edit saves (and shows Saved)
+  const named = useRef(""); // last non-empty business name, the one written in the greetings
 
   useEffect(() => {
     getAgent(slug).then((a) => {
       setAgent(a);
+      named.current = a?.name.trim() ?? "";
       if (a && new URLSearchParams(window.location.search).get("demo") === "1") { setCall(demoCall); setStep(2); }
     });
   }, [slug, setCall]);
 
   useEffect(() => {
-    if (!agent) return;
-    if (first.current) { first.current = false; return; }
+    if (!agent || !dirty.current) return;
     setSaved("saving");
     const t = setTimeout(() => saveAgent(agent).then(() => setSaved("saved"), () => setSaved("error")), 600);
     return () => clearTimeout(t);
@@ -79,7 +83,14 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
       </>
     );
 
-  const set = (patch: Partial<AgentConfig>) => setAgent({ ...agent, ...patch });
+  const set = (patch: Partial<AgentConfig>) => { dirty.current = true; setAgent({ ...agent, ...patch }); };
+  // Rewrite the old name in every greeting; an emptied field leaves the greetings alone so none says "welcome to .".
+  const rename = (name: string) => {
+    const from = named.current, to = name.trim();
+    if (!to || !from) return set({ name });
+    named.current = to;
+    set({ name, greeting: Object.fromEntries(Object.entries(agent.greeting).map(([k, v]) => [k, v?.replaceAll(from, to)])) });
+  };
   const setService = (i: number, patch: Partial<AgentConfig["services"][number]>) =>
     set({ services: agent.services.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
   const setFaq = (i: number, patch: Partial<AgentConfig["faqs"][number]>) =>
@@ -89,11 +100,12 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
     setNewSlot("");
   };
 
+  const startCall = () => void saveAgent(agent).then(start);
   const panel = (
     <TestCallPanel
       {...call}
       voiceLabel={`${agent.voice === "male" ? "male" : "female"} voice`}
-      onStart={() => void saveAgent(agent).then(start)}
+      onStart={startCall}
       onEnd={() => void end()}
     />
   );
@@ -102,20 +114,21 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
     <>
       <PageHeader title={`Set up your ${agent.kind.toLowerCase().split(" ").pop()} agent`}>
         <span className="text-xs text-muted-foreground" role="status">
-          {saved === "saving" ? "Saving…" : saved === "error" ? "Not saved, will retry on next edit" : <><CheckIcon className="inline size-3.5 text-posted" aria-hidden /> Saved</>}
+          {saved === "saving" ? "Saving…" : saved === "error" ? "Not saved, will retry on next edit" : saved === "saved" && <><CheckIcon className="inline size-3.5 text-posted" aria-hidden /> Saved</>}
         </span>
       </PageHeader>
       <div className="lg:grid lg:min-h-[calc(100dvh-80px)] lg:grid-cols-[1fr_minmax(360px,440px)]">
         <div className="min-w-0 px-4 pb-28 pt-6 md:px-10 lg:border-r lg:pb-10">
-          <nav aria-label="Setup steps" className="mb-6 flex w-full overflow-x-auto rounded-md border sm:w-fit">
+          <nav aria-label="Setup steps" className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border sm:flex sm:w-fit">
             {steps.map((s, i) => {
               const n = i + 1, now = n === step, done = n < step;
               return (
                 <button
                   key={s}
+                  type="button"
                   onClick={() => setStep(n)}
                   aria-current={now ? "step" : undefined}
-                  className={`shrink-0 whitespace-nowrap border-r px-3.5 py-2 text-[13px] font-semibold last:border-r-0 focus-visible:outline-offset-[-2px] ${now ? "bg-turmeric text-turmeric-ink" : done ? "text-posted hover:bg-muted" : "text-muted-foreground hover:bg-muted"}`}
+                  className={`px-3 py-2 text-left text-[13px] font-semibold focus-visible:outline-offset-[-2px] sm:whitespace-nowrap sm:px-3.5 ${now ? "bg-turmeric text-turmeric-ink" : done ? "bg-background text-posted hover:bg-muted" : "bg-background text-muted-foreground hover:bg-muted"}`}
                 >
                   {done ? <CheckIcon className="mr-1 inline size-3.5" aria-label="done" /> : `${n} · `}{s}
                 </button>
@@ -126,9 +139,12 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
           {step === 1 && (
             <Module title="Business">
               <div className="grid gap-4 p-4 sm:grid-cols-2">
-                <Field id="name" label="Business name"><Input id="name" value={agent.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+                <Field id="name" label="Business name">
+                  <Input id="name" value={agent.name} onChange={(e) => rename(e.target.value)} aria-describedby="name-hint" />
+                  <p id="name-hint" className="text-xs text-muted-foreground">Changing it updates the greetings too. The Gujarati and Hindi greetings are read by a Gujarati or Hindi voice, so in step 3 write the name there in Gujarati or Hindi letters (e.g. નેક્સ્ટેટ).</p>
+                </Field>
                 <Field id="kind" label="Kind of business"><Input id="kind" value={agent.kind} onChange={(e) => set({ kind: e.target.value })} /></Field>
-                <div className="sm:col-span-2"><Field id="address" label="Address callers are told"><Input id="address" value={agent.address} onChange={(e) => set({ address: e.target.value })} /></Field></div>
+                <div className="sm:col-span-2"><Field id="address" label="Address callers are told"><Input id="address" value={agent.address} placeholder="Add your address: shop or floor, building, area, city" onChange={(e) => set({ address: e.target.value })} /></Field></div>
                 <Field id="lang" label="First language on the call">
                   <Select value={agent.default_language} onValueChange={(v) => set({ default_language: v as Lang })}>
                     <SelectTrigger id="lang" className="w-full"><SelectValue /></SelectTrigger>
@@ -154,23 +170,19 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
                 {agent.services.length === 0 ? (
                   <p className="px-4 py-5 text-sm text-muted-foreground">No services yet. Add what callers can book, with a price note so the agent can answer &ldquo;how much?&rdquo;.</p>
                 ) : (
-                  <Table className="min-w-[560px]">
-                    <TableHeader>
-                      <TableRow className="hover:bg-transparent">
-                        <TableHead className="pl-4">Name on the list</TableHead><TableHead>Said on the call (Gujarati)</TableHead><TableHead className="w-32">Price note</TableHead><TableHead className="w-10"><span className="sr-only">Remove</span></TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {agent.services.map((s, i) => (
-                        <TableRow key={i} className="border-hairline-soft">
-                          <TableCell className="pl-4"><Input aria-label="Service name" value={s.name} onChange={(e) => setService(i, { name: e.target.value })} className="h-8 border-transparent bg-transparent px-1 hover:border-input focus-visible:border-input" /></TableCell>
-                          <TableCell><Input lang="gu" aria-label="Spoken name" value={s.spoken ?? ""} onChange={(e) => setService(i, { spoken: e.target.value })} className="h-8 border-transparent bg-transparent px-1 hover:border-input focus-visible:border-input" /></TableCell>
-                          <TableCell><Input aria-label="Price note" value={s.price_note ?? ""} onChange={(e) => setService(i, { price_note: e.target.value })} className="h-8 border-transparent bg-transparent px-1 hover:border-input focus-visible:border-input" /></TableCell>
-                          <TableCell><Button variant="ghost" size="icon-sm" aria-label={`Remove ${s.name || "service"}`} onClick={() => set({ services: agent.services.filter((_, j) => j !== i) })}><Trash2Icon /></Button></TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                  <div role="list" aria-label="Services">
+                    <div aria-hidden className="hidden grid-cols-[1.4fr_1fr_8rem_2.5rem] gap-2 border-b px-4 py-2 text-xs font-semibold text-muted-foreground sm:grid">
+                      <span>Name on the list</span><span>Said on the call (Gujarati)</span><span>Price note</span><span />
+                    </div>
+                    {agent.services.map((s, i) => (
+                      <div role="listitem" key={i} className="grid grid-cols-[1fr_auto] gap-2 border-b border-hairline-soft px-4 py-3 last:border-0 sm:grid-cols-[1.4fr_1fr_8rem_2.5rem] sm:py-1.5">
+                        <label className="grid gap-1 sm:contents"><span className={cellLabel}>Service</span><Textarea rows={1} aria-label="Service name" placeholder="Name on the list" value={s.name} onChange={(e) => setService(i, { name: e.target.value })} onKeyDown={noEnter} className={cell} /></label>
+                        <Button variant="ghost" size="icon-sm" className="self-end sm:order-last sm:self-auto" aria-label={`Remove ${s.name || "service"}`} onClick={() => set({ services: agent.services.filter((_, j) => j !== i) })}><Trash2Icon /></Button>
+                        <label className="col-span-2 grid gap-1 sm:contents"><span className={cellLabel}>Spoken name (Gujarati)</span><Textarea rows={1} lang="gu" aria-label="Spoken name in Gujarati" placeholder="Said on the call (Gujarati)" value={s.spoken ?? ""} onChange={(e) => setService(i, { spoken: e.target.value })} onKeyDown={noEnter} className={cell} /></label>
+                        <label className="col-span-2 grid gap-1 sm:contents"><span className={cellLabel}>Price</span><Input aria-label="Price note" placeholder="Price note" value={s.price_note ?? ""} onChange={(e) => setService(i, { price_note: e.target.value })} className="h-8 px-1 sm:border-transparent sm:bg-transparent sm:hover:border-input sm:focus-visible:border-input" /></label>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </Module>
               <Module title="Opening hours and bookable slots">
@@ -197,8 +209,8 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
                 {agent.faqs.length === 0 && <p className="px-4 py-5 text-sm text-muted-foreground">No questions yet. Add the ones your front desk hears every day.</p>}
                 {agent.faqs.map((f, i) => (
                   <div key={i} className="grid gap-2 border-b border-hairline-soft p-4 last:border-0 sm:grid-cols-[1fr_1.4fr_auto]">
-                    <Input aria-label="Question" value={f.q} onChange={(e) => setFaq(i, { q: e.target.value })} />
-                    <Input aria-label="Answer" value={f.a} onChange={(e) => setFaq(i, { a: e.target.value })} />
+                    <Textarea rows={1} aria-label="Question" value={f.q} onChange={(e) => setFaq(i, { q: e.target.value })} onKeyDown={noEnter} className="min-h-9 resize-none" />
+                    <Textarea rows={1} aria-label="Answer" value={f.a} onChange={(e) => setFaq(i, { a: e.target.value })} className="min-h-9 resize-none" />
                     <Button variant="ghost" size="icon" aria-label="Remove question" onClick={() => set({ faqs: agent.faqs.filter((_, j) => j !== i) })}><Trash2Icon /></Button>
                   </div>
                 ))}
@@ -224,9 +236,11 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
                 <div className="p-4">
                   <p className="font-semibold">Browser test call · free, ready now</p>
                   <p className="mt-1 text-sm text-muted-foreground">Talk to your agent from this page with your laptop or phone microphone. Nothing is charged and no real customer hears it.</p>
+                  <p className="mt-3 hidden text-sm font-semibold lg:block">Use the call panel at the right to talk to your agent.</p>
+                  <Button className="mt-3 lg:hidden" onClick={startCall} disabled={call.state === "live" || call.state === "connecting"}><MicIcon /> {call.state === "live" ? "On call, see the call panel" : "Start a test call"}</Button>
                 </div>
                 <div className="p-4">
-                  <p className="font-semibold">Phone number · coming in M12</p>
+                  <p className="font-semibold">Phone number · coming soon</p>
                   <p className="mt-1 text-sm text-muted-foreground">A real Indian number that rings this agent. The free plan will include 3 calls of up to 3 minutes on a shared demo number. Not available yet.</p>
                 </div>
               </div>
@@ -242,7 +256,7 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
         <aside id="test-call" className="sticky top-0 hidden h-[calc(100dvh-80px)] bg-side px-8 py-7 lg:block">{panel}</aside>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 p-3 lg:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 p-3 md:left-[248px] lg:hidden">
         <Sheet>
           <SheetTrigger asChild>
             <Button size="lg" className="h-12 w-full font-heading text-base font-bold">

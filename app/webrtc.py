@@ -10,7 +10,7 @@ import os
 import uuid
 from collections.abc import Awaitable, Callable
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Body, FastAPI, HTTPException
 from loguru import logger
 
 from pipecat.frames.frames import InputAudioRawFrame, OutputAudioRawFrame
@@ -80,7 +80,12 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
 
     @app.post("/api/offer")
     @app.post("/sessions/{session_id}/api/offer")
-    async def offer(request: SmallWebRTCRequest, background_tasks: BackgroundTasks, session_id: str | None = None):
+    async def offer(background_tasks: BackgroundTasks, body: dict = Body(...), session_id: str | None = None):
+        # the JS client sends requestData (camelCase); a typed body would drop it silently, so parse the way Pipecat's runner does
+        try:
+            request = SmallWebRTCRequest.from_dict(body)
+        except TypeError:
+            raise HTTPException(status_code=400, detail="bad offer")
         data = request.request_data or {}
         wanted = data.get("tenant_id") if isinstance(data, dict) else None
         tenants = await get_tenants()

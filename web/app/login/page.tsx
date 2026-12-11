@@ -21,7 +21,7 @@ export default function LoginPage() {
     e.preventDefault();
     setBusy(true);
     setError("");
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true } });
+    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true, emailRedirectTo: `${location.origin}/auth/callback` } });
     setBusy(false);
     if (error) return setError(error.status === 429 ? "Too many codes asked for. Wait a minute and try again." : "Could not send the code. Check the email address.");
     setSent(true);
@@ -53,8 +53,8 @@ export default function LoginPage() {
           <p className="label-caps text-primary">Sign in</p>
           {!sent ? (
             <form onSubmit={send} className="mt-3 space-y-4">
-              <h2 className="text-[30px] font-bold leading-tight">Get a code by email</h2>
-              <p className="text-muted-foreground">No password. We send a 6-digit code; new emails get a free account.</p>
+              <h2 className="text-[30px] font-bold leading-tight">Sign in by email</h2>
+              <p className="text-muted-foreground">No password. We email a sign-in link; new emails get a free account.</p>
               <div className="space-y-1.5">
                 <Label htmlFor="email">Email</Label>
                 <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 text-base" />
@@ -65,8 +65,8 @@ export default function LoginPage() {
             </form>
           ) : (
             <div className="mt-3 space-y-4">
-              <h2 className="text-[30px] font-bold leading-tight">Enter the code</h2>
-              <p className="text-muted-foreground">Sent to <span className="font-semibold text-foreground">{email}</span>. It can take a minute.</p>
+              <h2 className="text-[30px] font-bold leading-tight">Check your email</h2>
+              <p className="text-muted-foreground">Sent to <span className="font-semibold text-foreground">{email}</span>. Click the link in it (same browser), or type the 6-digit code if the email shows one.</p>
               <InputOTP maxLength={6} value={code} onChange={setCode} onComplete={verify} disabled={busy} autoFocus aria-label="6-digit code">
                 <InputOTPGroup>
                   {Array.from({ length: 6 }, (_, i) => <InputOTPSlot key={i} index={i} className="h-12 w-11 text-lg" />)}

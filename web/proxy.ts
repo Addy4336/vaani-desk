@@ -16,6 +16,7 @@ export async function proxy(request: NextRequest) {
   });
   const { data } = await supabase.auth.getUser();
   const onLogin = request.nextUrl.pathname === "/login";
+  if (request.nextUrl.pathname === "/auth/callback") return response;
   if (!data.user && !onLogin) return NextResponse.redirect(new URL("/login", request.url));
   if (data.user && onLogin) return NextResponse.redirect(new URL("/", request.url));
   return response;
