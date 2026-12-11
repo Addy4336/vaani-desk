@@ -26,6 +26,7 @@ VOICE_IDS = {
     ("hi", "male"): "OmziUEKO4d83QuGMo3bP", ("hi", "female"): "Hiqcy02wuf8a4sCMcdNO",  # Aman, Ritika
     ("en", "male"): "34AUgJTl9p1TLO99Mc7E", ("en", "female"): "3gVUACYdS3ibtu8qPruB",  # Karan, Prerna (en-IN)
 }
+_API_LANG = {"gu": "gu", "hi": "hi", "en": "en-IN"}  # Plivo rejects a bare "en" (error 8100)
 _OUTPUT_RATE = 24000  # Plivo resamples server-side; Pipecat resamples to the pipeline rate
 
 
@@ -60,7 +61,7 @@ class KoyalTTSService(TTSService):
         voice = self._settings.voice if lang == self._lang else VOICE_IDS.get((lang, self._gender))
         if voice is None:  # no voice of this gender in that language: the default voice reads it
             lang, voice = self._lang, self._settings.voice
-        body = {"voice_id": voice, "text": text, "language": lang,
+        body = {"voice_id": voice, "text": text, "language": _API_LANG[lang],
                 "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": _OUTPUT_RATE}}
         try:
             await self.start_tts_usage_metrics(text)

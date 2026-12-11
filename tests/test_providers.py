@@ -237,7 +237,7 @@ def test_koyal_speaks_each_reply_in_the_voice_of_its_script(monkeypatch):
     assert say("male", "નમસ્તે")["voice_id"] == VOICE_IDS["gu", "male"]
     hi, en = say("male", "नमस्ते, कल शाम पाँच बजे"), say("male", "Tomorrow at five")
     assert (hi["voice_id"], hi["language"]) == (VOICE_IDS["hi", "male"], "hi")
-    assert (en["voice_id"], en["language"]) == (VOICE_IDS["en", "male"], "en")
+    assert (en["voice_id"], en["language"]) == (VOICE_IDS["en", "male"], "en-IN")  # Plivo rejects a bare "en"
 
 
 def test_tiny_tts_speaks_each_reply_with_the_model_of_its_script(monkeypatch):
@@ -253,4 +253,7 @@ def test_tiny_tts_speaks_each_reply_with_the_model_of_its_script(monkeypatch):
     _collect(gu.run_tts("नमस्ते", "c"))
     _collect(gu.run_tts("Hello there", "c"))  # no English model installed here: the default voice reads it
     assert used[0] is gu._tts and used[1] is not gu._tts and "hindi" in type(used[1]).__init__.__code__.co_filename
-    assert used[2] is (gu._tts if not tiny_tts.available("en") else used[2])
+    if tiny_tts.available("en"):
+        assert used[2] is not gu._tts and "english" in type(used[2]).__init__.__code__.co_filename
+    else:
+        assert used[2] is gu._tts
