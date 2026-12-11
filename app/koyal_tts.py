@@ -20,11 +20,12 @@ from pipecat.services.tts_service import TTSService
 API = "https://api.plivo.com/v1/Account/{auth_id}/TTS/"
 RATE_PER_1K_CHARS = 0.65  # Rs
 # Plivo's Gujarati voices are both male (`plivo tts voices --language gu`, Dec 2026), so there is no female Gujarati.
-# Gujarati (Hiren) was chosen by ear; the Hindi and English ones are the first of each gender, NOT yet listened to.
+# Chosen by ear: Gujarati Hiren, Hindi Aman, English Prerna. Ritika (Hindi, female) was not picked.
 VOICE_IDS = {
     ("gu", "male"): "xHCIssLpg7mFHuxJAl5D",  # Hiren; Nirav is 9ZCJ1Lca7nXQprCrubMG (KOYAL_VOICE_ID overrides)
     ("hi", "male"): "OmziUEKO4d83QuGMo3bP", ("hi", "female"): "Hiqcy02wuf8a4sCMcdNO",  # Aman, Ritika
-    ("en", "male"): "34AUgJTl9p1TLO99Mc7E", ("en", "female"): "3gVUACYdS3ibtu8qPruB",  # Karan, Prerna (en-IN)
+    # English is Prerna (female) for both genders, the owner's pick by ear: a male business sounds like a woman in English. Karan (male) is 34AUgJTl9p1TLO99Mc7E.
+    ("en", "male"): "3gVUACYdS3ibtu8qPruB", ("en", "female"): "3gVUACYdS3ibtu8qPruB",  # Prerna (en-IN)
 }
 _API_LANG = {"gu": "gu", "hi": "hi", "en": "en-IN"}  # Plivo rejects a bare "en" (error 8100)
 _OUTPUT_RATE = 24000  # Plivo resamples server-side; Pipecat resamples to the pipeline rate
