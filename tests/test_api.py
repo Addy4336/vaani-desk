@@ -127,3 +127,14 @@ def test_browser_offer_names_the_missing_keys(web, monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY")
     r, calls = web()
     assert r.status_code == 503 and "GROQ_API_KEY" in r.json()["detail"] and calls == []
+
+
+def test_say_returns_wav_and_rejects_bad_input(web):
+    web()  # the fixture reloads app.main with ENABLE_WEBRTC=1
+    import app.main as main
+    c = TestClient(main.app)
+    r = c.post("/api/say", json={"text": "Hello, your booking is confirmed.", "lang": "en", "voice": "female"})
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/wav" and r.content[:4] == b"RIFF" and r.content[8:12] == b"WAVE"
+    for bad in ({"text": "  ", "lang": "en", "voice": "male"}, {"text": "x" * 301, "lang": "en", "voice": "male"},
+                {"text": "hi", "lang": "fr", "voice": "male"}, {"text": "hi", "lang": "en", "voice": "robot"}):
+        assert c.post("/api/say", json=bad).status_code == 400

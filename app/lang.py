@@ -29,6 +29,20 @@ def dominant(text: str, default: str) -> str:
     return top if counts[top] else default
 
 
+_ACK = {  # yes / no / okay / thank-you words in the three languages, as the speech-to-text spells them
+    "yes", "yeah", "yep", "no", "ok", "okay", "correct", "right", "sure", "fine", "thanks", "thank", "you", "that", "is", "thats", "it",
+    "યસ", "નો", "ઓકે", "થેંક્યુ", "થેંકયુ", "થેન્ક", "યુ", "કરેક્ટ", "હા", "ના", "હાજી", "બરાબર", "સાચું", "ઠીક", "આભાર", "ધન્યવાદ", "જી",
+    "हाँ", "हां", "हा", "नहीं", "नही", "ना", "जी", "ठीक", "सही", "बिल्कुल", "ओके", "यस", "धन्यवाद", "शुक्रिया", "है", "थैंक्यू", "थैंक", "यू",
+}
+
+
+def is_ack(text: str) -> bool:
+    """A short yes/no/okay/thank-you reply: it says nothing about which language the caller speaks, so it must not switch the call."""
+    words = [w.strip(".,!?।;:'\"-").lower() for w in text.split()]
+    words = [w for w in words if w]
+    return 0 < len(words) <= 6 and all(w in _ACK for w in words)
+
+
 def mix_summary(utterances: list[str]) -> dict:
     """Per-call language stats: counts per label and how many times the language switched."""
     labels = [detect(u) for u in utterances]

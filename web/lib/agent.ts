@@ -4,6 +4,8 @@ export type Lang = "gu" | "hi" | "en";
 export type AgentConfig = {
   id: string;
   name: string;
+  name_gu?: string; // the name in Gujarati / Hindi letters, for the greetings those voices read
+  name_hi?: string;
   kind: string;
   default_language: Lang;
   voice: "male" | "female";

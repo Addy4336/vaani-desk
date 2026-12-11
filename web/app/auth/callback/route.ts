@@ -14,5 +14,5 @@ export async function GET(request: NextRequest) {
     },
   });
   const { error } = code ? await supabase.auth.exchangeCodeForSession(code) : await supabase.auth.verifyOtp({ token_hash: tokenHash!, type: "magiclink" });
-  return error ? NextResponse.redirect(new URL("/login", request.url)) : response;
+  return error ? NextResponse.redirect(new URL("/login?error=link", request.url)) : response;
 }

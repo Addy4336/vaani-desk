@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { use, useEffect, useRef, useState } from "react";
-import { CheckIcon, MicIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, MicIcon, PlusIcon, SquareIcon, Trash2Icon, Volume2Icon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,14 +23,21 @@ const cell = "min-h-8 resize-none px-1 py-1 sm:border-transparent sm:bg-transpar
 const cellLabel = "text-xs font-semibold text-muted-foreground sm:hidden";
 const noEnter = (e: React.KeyboardEvent) => { if (e.key === "Enter") e.preventDefault(); };
 
-function Module({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+// With onToggle the title becomes a disclosure button and children show only when open.
+function Module({ title, action, children, open = true, onToggle }: { title: string; action?: React.ReactNode; children: React.ReactNode; open?: boolean; onToggle?(): void }) {
   return (
     <section className="mb-4 rounded-md border bg-card" aria-label={title}>
-      <div className="flex min-h-10 items-center justify-between border-b px-4 py-2">
-        <h3 className="label-caps text-primary [font-stretch:100%]">{title}</h3>
+      <div className={`flex min-h-10 items-center justify-between px-4 py-2 ${open ? "border-b" : ""}`}>
+        <h3 className="label-caps text-primary [font-stretch:100%]">
+          {onToggle ? (
+            <button type="button" aria-expanded={open} onClick={onToggle} className="flex items-center gap-1 rounded-sm uppercase">
+              <ChevronDownIcon aria-hidden className={`size-4 transition-transform ${open ? "" : "-rotate-90"}`} />{title}
+            </button>
+          ) : title}
+        </h3>
         {action}
       </div>
-      {children}
+      {open && children}
     </section>
   );
 }
@@ -45,20 +52,35 @@ function Field({ id, label, children }: { id: string; label: string; children: R
 }
 
 
+function stopPreviewOf(a: HTMLAudioElement | null) {
+  a?.pause();
+  if (a?.src.startsWith("blob:")) URL.revokeObjectURL(a.src);
+}
+
 export function Editor({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
   const [agent, setAgent] = useState<AgentConfig | null | undefined>(undefined);
   const [step, setStep] = useState(1);
   const [saved, setSaved] = useState<"idle" | "saved" | "saving" | "error">("idle");
-  const { call, setCall, start, end } = useTestCall(slug);
+  const { call, setCall, start, end, tapToHear } = useTestCall(slug);
   const [newSlot, setNewSlot] = useState("");
   const dirty = useRef(false); // only a real edit saves (and shows Saved)
   const named = useRef(""); // last non-empty business name, the one written in the greetings
+  const namedLocal = useRef({ gu: "", hi: "" }); // same for the Gujarati / Hindi letters names
+  const [faqOpen, setFaqOpen] = useState(false);
+  const previewAudio = useRef<HTMLAudioElement | null>(null);
+  const [preview, setPreview] = useState<{ lang: Lang; status: "loading" | "playing" | "error" } | null>(null);
+
+  function stopPreview() {
+    stopPreviewOf(previewAudio.current);
+    previewAudio.current = null;
+  }
 
   useEffect(() => {
     getAgent(slug).then((a) => {
       setAgent(a);
       named.current = a?.name.trim() ?? "";
+      namedLocal.current = { gu: a?.name_gu?.trim() ?? "", hi: a?.name_hi?.trim() ?? "" };
       if (a && new URLSearchParams(window.location.search).get("demo") === "1") { setCall(demoCall); setStep(2); }
     });
   }, [slug, setCall]);
@@ -69,6 +91,8 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
     const t = setTimeout(() => saveAgent(agent).then(() => setSaved("saved"), () => setSaved("error")), 600);
     return () => clearTimeout(t);
   }, [agent]);
+
+  useEffect(() => () => stopPreviewOf(previewAudio.current), []);
 
   if (agent === undefined) return <EditorSkeleton />;
   if (agent === null)
@@ -84,13 +108,46 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
     );
 
   const set = (patch: Partial<AgentConfig>) => { dirty.current = true; setAgent({ ...agent, ...patch }); };
-  // Rewrite the old name in every greeting; an emptied field leaves the greetings alone so none says "welcome to .".
-  const rename = (name: string) => {
-    const from = named.current, to = name.trim();
-    if (!to || !from) return set({ name });
+  // Rewrite the old name in every greeting once the name field loses focus: doing it per keystroke would replace
+  // partial names like "H" inside other words ("Hello"). An emptied or very short old name leaves the greetings alone.
+  const renameGreetings = () => {
+    const from = named.current, to = agent.name.trim();
+    if (!to || from.length < 3 || from === to) return;
     named.current = to;
-    set({ name, greeting: Object.fromEntries(Object.entries(agent.greeting).map(([k, v]) => [k, v?.replaceAll(from, to)])) });
+    set({ greeting: Object.fromEntries(Object.entries(agent.greeting).map(([k, v]) => [k, v?.replaceAll(from, () => to)])) });
   };
+  // Same for the Gujarati / Hindi letters name, in that language's greeting only; the first time it replaces the English name.
+  const renameLocal = (l: "gu" | "hi") => {
+    const to = (l === "gu" ? agent.name_gu : agent.name_hi)?.trim() ?? "";
+    const from = namedLocal.current[l] || named.current;
+    if (!to || !from || from === to) return;
+    namedLocal.current[l] = to;
+    set({ greeting: { ...agent.greeting, [l]: agent.greeting[l]?.replaceAll(from, () => to) } });
+  };
+  async function hear(l: Lang) {
+    const playing = preview?.lang === l && preview.status !== "error";
+    stopPreview();
+    if (playing) return setPreview(null); // second press stops it
+    const me = new Audio();
+    previewAudio.current = me;
+    setPreview({ lang: l, status: "loading" });
+    try {
+      const r = await fetch("/bot/api/say", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: agent!.greeting[l] ?? "", lang: l, voice: agent!.voice }),
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      const url = URL.createObjectURL(await r.blob());
+      if (previewAudio.current !== me) return URL.revokeObjectURL(url); // another preview started meanwhile
+      me.src = url;
+      me.onended = () => { stopPreview(); setPreview(null); };
+      setPreview({ lang: l, status: "playing" });
+      await me.play();
+    } catch {
+      if (previewAudio.current === me) setPreview({ lang: l, status: "error" });
+    }
+  }
   const setService = (i: number, patch: Partial<AgentConfig["services"][number]>) =>
     set({ services: agent.services.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
   const setFaq = (i: number, patch: Partial<AgentConfig["faqs"][number]>) =>
@@ -107,6 +164,7 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
       voiceLabel={`${agent.voice === "male" ? "male" : "female"} voice`}
       onStart={startCall}
       onEnd={() => void end()}
+      onTapToHear={() => void tapToHear()}
     />
   );
 
@@ -140,10 +198,16 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
             <Module title="Business">
               <div className="grid gap-4 p-4 sm:grid-cols-2">
                 <Field id="name" label="Business name">
-                  <Input id="name" value={agent.name} onChange={(e) => rename(e.target.value)} aria-describedby="name-hint" />
-                  <p id="name-hint" className="text-xs text-muted-foreground">Changing it updates the greetings too. The Gujarati and Hindi greetings are read by a Gujarati or Hindi voice, so in step 3 write the name there in Gujarati or Hindi letters (e.g. નેક્સ્ટેટ).</p>
+                  <Input id="name" value={agent.name} onChange={(e) => set({ name: e.target.value })} onBlur={renameGreetings} aria-describedby="name-hint" />
+                  <p id="name-hint" className="text-xs text-muted-foreground">Changing it updates the greetings too.</p>
                 </Field>
                 <Field id="kind" label="Kind of business"><Input id="kind" value={agent.kind} onChange={(e) => set({ kind: e.target.value })} /></Field>
+                <Field id="name-gu" label="Name in Gujarati letters (optional)">
+                  <Input id="name-gu" lang="gu" value={agent.name_gu ?? ""} placeholder="e.g. શાહ ડેન્ટલ ક્લિનિક" onChange={(e) => set({ name_gu: e.target.value })} onBlur={() => renameLocal("gu")} />
+                </Field>
+                <Field id="name-hi" label="Name in Hindi letters (optional)">
+                  <Input id="name-hi" lang="hi" value={agent.name_hi ?? ""} placeholder="e.g. शाह डेंटल क्लिनिक" onChange={(e) => set({ name_hi: e.target.value })} onBlur={() => renameLocal("hi")} />
+                </Field>
                 <div className="sm:col-span-2"><Field id="address" label="Address callers are told"><Input id="address" value={agent.address} placeholder="Add your address: shop or floor, building, area, city" onChange={(e) => set({ address: e.target.value })} /></Field></div>
                 <Field id="lang" label="First language on the call">
                   <Select value={agent.default_language} onValueChange={(v) => set({ default_language: v as Lang })}>
@@ -205,7 +269,12 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
                   </div>
                 </div>
               </Module>
-              <Module title="Questions callers ask" action={<Button variant="link" size="sm" className="h-auto p-0 text-foreground underline" onClick={() => set({ faqs: [...agent.faqs, { q: "", a: "" }] })}><PlusIcon /> Add question</Button>}>
+              <Module
+                title={`Questions callers ask (${agent.faqs.length})`}
+                open={faqOpen || agent.faqs.length === 0}
+                onToggle={() => setFaqOpen(!faqOpen)}
+                action={<Button variant="link" size="sm" className="h-auto p-0 text-foreground underline" onClick={() => { set({ faqs: [...agent.faqs, { q: "", a: "" }] }); setFaqOpen(true); }}><PlusIcon /> Add question</Button>}
+              >
                 {agent.faqs.length === 0 && <p className="px-4 py-5 text-sm text-muted-foreground">No questions yet. Add the ones your front desk hears every day.</p>}
                 {agent.faqs.map((f, i) => (
                   <div key={i} className="grid gap-2 border-b border-hairline-soft p-4 last:border-0 sm:grid-cols-[1fr_1.4fr_auto]">
@@ -224,6 +293,14 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
                 {(["gu", "hi", "en"] as const).map((l) => (
                   <Field key={l} id={`greet-${l}`} label={`${{ gu: "Gujarati", hi: "Hindi", en: "English" }[l]}${l === agent.default_language ? " (first language)" : ""}`}>
                     <Textarea id={`greet-${l}`} lang={l} rows={2} className="text-base leading-relaxed" value={agent.greeting[l] ?? ""} onChange={(e) => set({ greeting: { ...agent.greeting, [l]: e.target.value } })} />
+                    <div className="flex items-center gap-2">
+                      <Button variant="outline" size="sm" disabled={!agent.greeting[l]?.trim()} aria-busy={preview?.lang === l && preview.status === "loading"} onClick={() => void hear(l)}>
+                        {preview?.lang === l && preview.status === "playing" ? <><SquareIcon /> Stop</>
+                          : preview?.lang === l && preview.status === "loading" ? <><span aria-hidden className="size-3.5 animate-spin rounded-full border-2 border-current/30 border-t-current" /> Loading…</>
+                          : <><Volume2Icon /> Hear this line</>}
+                      </Button>
+                      {preview?.lang === l && preview.status === "error" && <span role="status" className="text-xs text-muted-foreground">Preview unavailable</span>}
+                    </div>
                   </Field>
                 ))}
               </div>

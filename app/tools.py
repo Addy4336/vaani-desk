@@ -11,6 +11,7 @@ from pipecat.adapters.schemas.tools_schema import ToolsSchema
 from app import phrases, store
 from app.config import LANGS, Tenant
 from app.gate import ConfirmGate
+from app.lang import is_ack
 
 SCHEMAS = ToolsSchema(
     standard_tools=[
@@ -49,6 +50,7 @@ class BookingTools:
     def __init__(self, tenant: Tenant, call_id: str, gate: ConfirmGate, db_path: str | None = None):
         self.tenant, self.call_id, self.gate, self.db_path = tenant, call_id, gate, db_path
         self.lang = tenant.default_language  # the language of the last proposal: the confirmation is spoken in it
+        self.last_heard = ""  # the caller's latest turn, set by the bot
 
     def _today(self) -> str:
         return datetime.now(ZoneInfo(self.tenant.timezone)).strftime("%Y-%m-%d")
@@ -70,18 +72,24 @@ class BookingTools:
         details = {"name": name.strip()[:60], "service": names[service.lower()], "slot": slot, "day": day}
         token = self.gate.propose(details)
         result = {"ok": True, "token": token, "read_back": details, "next": "Read these details to the caller and ask them to say yes."}
-        self.lang = language if language in LANGS else self.tenant.default_language
-        # the Gujarati service name is written in Gujarati letters; Hindi and English say the listed name
-        spoken = next((s["spoken"] for s in self.tenant.services if s["name"] == details["service"] and s["spoken"]), details["service"]) if self.lang == "gu" else details["service"]
-        result["say"] = phrases.read_back(details["name"], spoken, day, slot, self._today(), self.lang)
+        self._set_lang(language, self.tenant.default_language)
+        result["say"] = phrases.read_back(details["name"], self._spoken(details["service"]), day, slot, self._today(), self.lang)
         return result
 
+    def _set_lang(self, language: str | None, fallback: str) -> None:
+        # a bare yes/okay/thank-you in another language must not flip the call: keep the language already in use
+        self.lang = self.lang if is_ack(self.last_heard) else language if language in LANGS else fallback
+
+    def _spoken(self, service: str) -> str:
+        # the Gujarati service name is written in Gujarati letters; Hindi and English say the listed name
+        return next((s["spoken"] for s in self.tenant.services if s["name"] == service and s["spoken"]), service) if self.lang == "gu" else service
+
     def confirm(self, token: str, language: str | None = None) -> dict:
-        self.lang = language if language in LANGS else self.lang  # the caller may have switched since the read-back
+        self._set_lang(language, self.lang)  # the caller may have switched since the read-back, unless this was only a yes
         ok, reason, details = self.gate.confirm(token)
         if not ok:
             return {"ok": False, "error": reason}
         booked = store.book(self.tenant.id, details["day"], details["slot"], details["name"], details["service"], self.call_id, self.db_path)
         if not booked:
             return {"ok": False, "error": "slot_just_taken", "free": store.free_slots(self.tenant.slots, self.tenant.id, details["day"], self.db_path)}
-        return {"ok": True, "booked": details, "say": phrases.confirmed(self.lang)}
+        return {"ok": True, "booked": details, "say": phrases.confirmed(details["name"], self._spoken(details["service"]), details["day"], details["slot"], self._today(), self.lang)}

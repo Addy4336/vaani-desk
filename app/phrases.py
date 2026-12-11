@@ -16,18 +16,6 @@ _HOUR = {  # index = hour % 12
     "hi": ["बारह", "एक", "दो", "तीन", "चार", "पाँच", "छह", "सात", "आठ", "नौ", "दस", "ग्यारह"],
 }
 
-CONFIRMED = "બરાબર, તમારી અપોઇન્ટમેન્ટ પાક્કી થઈ ગઈ છે. બીજું કંઈ મદદ કરી શકું?"
-_CONFIRMED = {
-    "gu": CONFIRMED,
-    "hi": "ठीक है, आपकी बुकिंग पक्की हो गई है। और कुछ मदद चाहिए?",
-    "en": "Done, your booking is confirmed. Is there anything else I can help with?",
-}
-
-
-def confirmed(lang: str = "gu") -> str:
-    return _CONFIRMED[lang]
-
-
 def _part(h: int) -> int:
     return 0 if h < 12 else 1 if h < 16 else 2 if h < 20 else 3  # morning, afternoon, evening, night
 
@@ -57,3 +45,13 @@ def read_back(name: str, service: str, day: str, slot: str, today: str, lang: st
     if lang == "en":
         return f"So {name}, a booking for {service} {when}. Shall I confirm it? Say yes and I will."
     return f"તો {name}, {service} માટે {when} અપોઇન્ટમેન્ટ રાખું? હા કહેશો તો પાક્કું કરી દઉં."
+
+
+def confirmed(name: str, service: str, day: str, slot: str, today: str, lang: str = "gu") -> str:
+    """The confirmation repeats what was booked, so a mis-heard detail is caught by the caller."""
+    when = _when(day, slot, today, lang)
+    if lang == "hi":
+        return f"ठीक है {name}, {service} के लिए {when} बुकिंग पक्की हो गई है। और कुछ मदद चाहिए?"
+    if lang == "en":
+        return f"Done, {name}: {service} {when} is booked. Anything else I can help with?"
+    return f"બરાબર {name}, {service} માટે {when} અપોઇન્ટમેન્ટ પાક્કી થઈ ગઈ છે. બીજું કંઈ મદદ કરી શકું?"

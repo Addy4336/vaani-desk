@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,10 @@ export default function NewAgentPage() {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [local, setLocal] = useState<{ gu: string; hi: string }>({ gu: "", hi: "" });
+  // cacheComponents keeps this page mounted but hidden after navigating away; render nothing while hidden so no
+  // stale template radios stay in the DOM. State is kept, so browser back shows the page again.
+  const pathname = usePathname();
   const chosen = choices.find((c) => c.key === pick);
 
   async function create(e: React.FormEvent) {
@@ -30,12 +34,12 @@ export default function NewAgentPage() {
     // the name was checked above, so no greeting is left with a blank where the name goes
     const greeting = Object.fromEntries(Object.entries(chosen.config.greeting).map(([k, v]) => {
       const ex = chosen.example[k as Lang];
-      return [k, ex ? v?.replaceAll(ex, name.trim()) : v];
+      const to = (k === "gu" || k === "hi") && local[k].trim() ? local[k].trim() : name.trim();
+      return [k, ex ? v?.replaceAll(ex, () => to) : v];
     }));
     try {
-      const id = await createAgent({ ...chosen.config, id: base, name: name.trim(), greeting });
-      // cacheComponents keeps this page mounted but hidden after navigating; close the form so no stale name input stays in the DOM
-      setPick(null); setName(""); setBusy(false);
+      const id = await createAgent({ ...chosen.config, id: base, name: name.trim(), greeting, ...(local.gu.trim() && { name_gu: local.gu.trim() }), ...(local.hi.trim() && { name_hi: local.hi.trim() }) });
+      setPick(null); setName(""); setLocal({ gu: "", hi: "" }); setBusy(false);
       router.push(`/agents/${id}`);
     } catch {
       setBusy(false);
@@ -43,6 +47,7 @@ export default function NewAgentPage() {
     }
   }
 
+  if (pathname !== "/agents/new") return null;
   return (
     <>
       <PageHeader title="Build a new agent" />
@@ -67,7 +72,10 @@ export default function NewAgentPage() {
             <Label htmlFor="bname" className="font-semibold">What is your business called?</Label>
             <Input id="bname" autoFocus value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder={chosen.example.en || "e.g. Mehta Eye Clinic"} aria-invalid={!!error} aria-describedby="bname-hint" />
             <p id="bname-hint" className={`text-xs ${error ? "text-destructive" : "text-muted-foreground"}`}>{error || (name ? `Web address: /agents/${slugify(name) || "…"}` : "You can change it later.")}</p>
-            <p className="text-xs text-muted-foreground">The Gujarati and Hindi greetings are read by a Gujarati or Hindi voice. After creating, open step 3 Greeting and write the name there in Gujarati or Hindi letters (e.g. નેક્સ્ટેટ) so it is said right.</p>
+            <Label htmlFor="bname-gu" className="mt-2 text-xs font-semibold text-muted-foreground">Name in Gujarati letters (optional)</Label>
+            <Input id="bname-gu" lang="gu" value={local.gu} onChange={(e) => setLocal({ ...local, gu: e.target.value })} placeholder="e.g. શાહ ડેન્ટલ ક્લિનિક" />
+            <Label htmlFor="bname-hi" className="mt-2 text-xs font-semibold text-muted-foreground">Name in Hindi letters (optional)</Label>
+            <Input id="bname-hi" lang="hi" value={local.hi} onChange={(e) => setLocal({ ...local, hi: e.target.value })} placeholder="e.g. शाह डेंटल क्लिनिक" />
             <Button type="submit" disabled={busy || !name.trim()} className="mt-2 w-fit">Create agent <ArrowRightIcon /></Button>
           </form>
         )}

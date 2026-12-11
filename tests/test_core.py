@@ -278,7 +278,7 @@ def test_the_booking_is_read_back_and_confirmed_in_the_language_the_caller_used(
     r = tools.propose("Aditya", "Root canal", "10:00", "2030-01-01", "en")
     assert r["say"].startswith("So Aditya, a booking for Root canal on January 1 at 10:00 AM")
     gate.note_user_turn()  # the caller says yes
-    assert tools.confirm(r["token"])["say"].startswith("Done, your booking is confirmed")
+    assert tools.confirm(r["token"])["say"] == "Done, Aditya: Root canal on January 1 at 10:00 AM is booked. Anything else I can help with?"
     r = tools.propose("आदित्य", "Root canal", "11:00", "2030-01-01", "hi")
     gate.note_user_turn()
     assert tools.confirm(r["token"])["say"].startswith("ठीक है")
@@ -286,4 +286,21 @@ def test_the_booking_is_read_back_and_confirmed_in_the_language_the_caller_used(
     assert r["say"].startswith("તો આદિત્ય, રૂટ કેનાલ")
     r = tools.propose("Aditya", "Root canal", "15:00", "2030-01-01", "hi")
     gate.note_user_turn()
-    assert tools.confirm(r["token"], "en")["say"].startswith("Done, your booking")  # the caller switched to English after the Hindi read-back
+    assert tools.confirm(r["token"], "en")["say"].startswith("Done, Aditya: Root canal")  # the caller switched to English after the Hindi read-back
+
+
+def test_a_short_yes_in_another_language_does_not_switch_the_call(tenants, db):
+    from app.lang import is_ack
+    assert is_ack("yes that is correct") and is_ack("યસ. That is કરેક્ટ") and is_ack("ઓકે, થેંક્યુ") and is_ack("हाँ ठीक है")
+    assert not is_ack("I want an appointment") and not is_ack("") and not is_ack("yes but make it six")
+    gate = ConfirmGate()
+    tools = BookingTools(tenants["dr_shah_dental"], "c2", gate, db)
+    r = tools.propose("આદિત્ય", "Root canal", "10:00", "2030-01-01", "gu")
+    gate.note_user_turn()
+    tools.last_heard = "yes that is correct"  # the LLM says en, but the caller only said yes
+    say = tools.confirm(r["token"], "en")["say"]
+    assert say.startswith("બરાબર આદિત્ય, રૂટ કેનાલ") and "૧ જાન્યુઆરી" not in say and "પાક્કી" in say
+    r = tools.propose("Aditya", "Root canal", "11:00", "2030-01-01", "gu")
+    gate.note_user_turn()
+    tools.last_heard = "no, please change the time to five o'clock"  # a real English sentence does switch
+    assert tools.confirm(r["token"], "en")["say"].startswith("Done, Aditya")

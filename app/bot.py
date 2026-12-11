@@ -92,6 +92,7 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
     async def on_user_turn_stopped(aggregator, strategy, message):
         gate.note_user_turn()
         text = getattr(message, "content", "") or ""
+        tools.last_heard = text
         if text:
             heard.append(text)
             logger.info(f"call {call_id} caller: {text}")

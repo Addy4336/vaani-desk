@@ -6,11 +6,14 @@ shortcut: /api/offer is unauthenticated and skips the spend guard (MAX_CALL_SECO
 session), fine on localhost, add the signed-token check (plivo_xml.read_token) before exposing it.
 """
 
+import asyncio
+import io
 import os
 import uuid
+import wave
 from collections.abc import Awaitable, Callable
 
-from fastapi import BackgroundTasks, Body, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Response
 from loguru import logger
 
 from pipecat.frames.frames import InputAudioRawFrame, OutputAudioRawFrame
@@ -27,8 +30,9 @@ from pipecat.transports.smallwebrtc.request_handler import (
 from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 from pipecat.workers.runner import WorkerRunner
 
-from app import services, store
-from app.config import Tenant
+from app import services, store, tiny_tts
+from app.config import LANGS, Tenant
+from app.tiny_tts import VOICES
 
 WEB_SAMPLE_RATE = 16000
 
@@ -101,6 +105,26 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
             background_tasks.add_task(run, connection, tenant)
 
         return await handler.handle_web_request(request=request, webrtc_connection_callback=on_connection)
+
+    # shortcut: /api/say is unauthenticated, fine on localhost, gate it (token or session) before public hosting.
+    @app.post("/api/say")
+    async def say(body: dict = Body(...)):
+        text, lang, voice = body.get("text"), body.get("lang"), body.get("voice")
+        text = text.strip() if isinstance(text, str) else ""
+        if not 1 <= len(text) <= 300 or lang not in LANGS or voice not in VOICES:
+            raise HTTPException(status_code=400, detail="text 1-300 chars, lang gu|hi|en, voice male|female")
+        try:
+            tts = await asyncio.to_thread(tiny_tts._load, lang)
+        except ValueError:
+            raise HTTPException(status_code=503, detail=f"no Tiny TTS model installed for {lang}")
+        pcm = await asyncio.to_thread(tiny_tts._render, tts, voice, tiny_tts._SPEAKABLE.sub("", tiny_tts._DIRECTIONS.sub("", text)))
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(tts.sample_rate)
+            w.writeframes(pcm)
+        return Response(buf.getvalue(), media_type="audio/wav")
 
     @app.patch("/api/offer")
     @app.patch("/sessions/{session_id}/api/offer")

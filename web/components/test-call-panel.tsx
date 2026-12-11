@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { MicIcon, MicOffIcon, PhoneOffIcon, TriangleAlertIcon } from "lucide-react";
+import { MicIcon, MicOffIcon, PhoneOffIcon, TriangleAlertIcon, Volume2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Lang } from "@/lib/agent";
 
@@ -13,15 +13,17 @@ export type TestCallProps = {
   transcript: TranscriptLine[];
   booking?: { name: string; service: string; when: string };
   error?: string;
+  needsTap?: boolean; // the browser refused to autoplay the agent's voice
   voiceLabel?: string;
   onStart(): void;
   onEnd(): void;
+  onTapToHear?(): void;
 };
 
 const clock = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 const langLabel: Record<Lang, string> = { gu: "Gujarati", hi: "Hindi", en: "English" };
 
-export function TestCallPanel({ state, seconds, transcript, booking, error, voiceLabel = "agent voice", onStart, onEnd }: TestCallProps) {
+export function TestCallPanel({ state, seconds, transcript, booking, error, needsTap, voiceLabel = "agent voice", onStart, onEnd, onTapToHear }: TestCallProps) {
   const endRef = useRef<HTMLLIElement>(null);
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "nearest" });
@@ -49,6 +51,10 @@ export function TestCallPanel({ state, seconds, transcript, booking, error, voic
           <span className="ml-auto font-heading text-[13px] font-semibold tracking-wider" aria-label={`Duration ${clock(seconds)}`}>{clock(seconds)}</span>
         )}
       </div>
+
+      {needsTap && state === "live" && (
+        <Button variant="outline" className="w-fit" onClick={onTapToHear}><Volume2Icon /> Tap to hear the agent</Button>
+      )}
 
       <div className="min-h-48 flex-1 overflow-y-auto rounded-md border bg-card px-3.5">
         {state === "error" ? (
