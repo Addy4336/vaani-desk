@@ -12,6 +12,7 @@ from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.frames.frames import EndFrame, TTSSpeakFrame
 from pipecat.pipeline.pipeline import Pipeline
+from pipecat.processors.frameworks.rtvi import RTVIServerMessageFrame
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair, LLMUserAggregatorParams
@@ -67,6 +68,9 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
     async def confirm_booking(params):
         result = tools.confirm(params.arguments.get("token") or "", params.arguments.get("language"))
         booked["done"] = booked["done"] or result.get("ok", False)
+        if result.get("ok"):  # the browser test panel shows it as a posted slip; phone calls ignore it
+            b = result["booked"]
+            await params.llm.push_frame(RTVIServerMessageFrame(data={"type": "booking", "booking": {"name": b["name"], "service": b["service"], "when": f"{b['day']} {b['slot']}"}}))
         await params.result_callback(result)
 
     llm.register_function("get_free_slots", get_free_slots)

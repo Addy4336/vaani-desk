@@ -1,0 +1,27 @@
+export type Lang = "gu" | "hi" | "en";
+
+// Mirrors the voice bot's agent config (agents.config jsonb / tenants.yaml).
+export type AgentConfig = {
+  id: string;
+  name: string;
+  kind: string;
+  default_language: Lang;
+  voice: "male" | "female";
+  timezone: "Asia/Kolkata";
+  hours: string;
+  address: string;
+  services: { name: string; spoken?: string; price_note?: string }[];
+  slots: string[];
+  faqs: { q: string; a: string }[];
+  greeting: { gu?: string; hi?: string; en?: string };
+};
+
+// Database rule: ^[a-z0-9_]{2,40}$
+export function slugify(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40)
+    .replace(/_+$/, "");
+}
