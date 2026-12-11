@@ -100,7 +100,7 @@ def test_deepgram_stt_override_uses_the_tenant_language(monkeypatch):
     monkeypatch.setenv("DEEPGRAM_API_KEY", "x")
     stt = services.build_stt(TENANT)
     assert type(stt).__name__ == "DeepgramSTTService"
-    assert stt._settings.model == "nova-3" and "gu" in str(stt._settings.language).lower()
+    assert stt._settings.model == "nova-3" and "gu" in str(stt._settings.language).lower()  # not "multi": it garbles Gujarati when streamed
 
 
 def test_only_the_vendors_in_use_need_keys(monkeypatch):
@@ -215,3 +215,42 @@ def test_koyal_turns_a_refused_request_into_an_error_frame():
     svc._sample_rate = 8000
     frames = _collect(svc.run_tts("નમસ્તે", "ctx"))
     assert any(isinstance(f, ErrorFrame) and "402" in f.error for f in frames)
+
+
+def test_koyal_speaks_each_reply_in_the_voice_of_its_script(monkeypatch):
+    import httpx
+    from app.koyal_tts import VOICE_IDS, KoyalTTSService
+
+    seen = []
+
+    def handler(request):
+        seen.append(__import__("json").loads(request.content))
+        return httpx.Response(200, content=b"\x00\x01" * 24000)
+
+    def say(gender, text):
+        svc = KoyalTTSService(lang="gu", voice=gender, auth_id="id", auth_token="tok", sample_rate=8000,
+                              client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+        svc._sample_rate = 8000
+        _collect(svc.run_tts(text, "ctx"))
+        return seen[-1]
+
+    assert say("male", "નમસ્તે")["voice_id"] == VOICE_IDS["gu", "male"]
+    hi, en = say("male", "नमस्ते, कल शाम पाँच बजे"), say("male", "Tomorrow at five")
+    assert (hi["voice_id"], hi["language"]) == (VOICE_IDS["hi", "male"], "hi")
+    assert (en["voice_id"], en["language"]) == (VOICE_IDS["en", "male"], "en")
+
+
+def test_tiny_tts_speaks_each_reply_with_the_model_of_its_script(monkeypatch):
+    from app import tiny_tts
+
+    monkeypatch.setenv("TTS_PROVIDER", "tiny")
+    gu = services.build_tts(TENANT, 16000)
+    used = []
+    real = tiny_tts._render
+    monkeypatch.setattr(tiny_tts, "_render", lambda tts, voice, text: used.append(tts) or real(tts, voice, text))
+    gu._sample_rate = 16000
+    _collect(gu.run_tts("નમસ્તે", "c"))
+    _collect(gu.run_tts("नमस्ते", "c"))
+    _collect(gu.run_tts("Hello there", "c"))  # no English model installed here: the default voice reads it
+    assert used[0] is gu._tts and used[1] is not gu._tts and "hindi" in type(used[1]).__init__.__code__.co_filename
+    assert used[2] is (gu._tts if not tiny_tts.available("en") else used[2])

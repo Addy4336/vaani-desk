@@ -9,7 +9,7 @@ from pipecat.adapters.schemas.function_schema import FunctionSchema
 from pipecat.adapters.schemas.tools_schema import ToolsSchema
 
 from app import phrases, store
-from app.config import Tenant
+from app.config import LANGS, Tenant
 from app.gate import ConfirmGate
 
 SCHEMAS = ToolsSchema(
@@ -28,14 +28,18 @@ SCHEMAS = ToolsSchema(
                 "service": {"type": "string", "description": "One of the listed services"},
                 "slot": {"type": "string", "description": "A free time such as 17:00"},
                 "date": {"type": ["string", "null"], "description": "YYYY-MM-DD. Omit or null for today."},
+                "language": {"type": "string", "enum": ["gu", "hi", "en"], "description": "The language you are speaking to the caller right now"},
             },
-            required=["name", "service", "slot"],
+            required=["name", "service", "slot", "language"],
         ),
         FunctionSchema(
             name="confirm_booking",
             description="Confirm the proposed booking. Only after the caller said yes in their reply. Needs the token from propose_booking.",
-            properties={"token": {"type": "string"}},
-            required=["token"],
+            properties={
+                "token": {"type": "string"},
+                "language": {"type": "string", "enum": ["gu", "hi", "en"], "description": "The language you are speaking to the caller right now"},
+            },
+            required=["token", "language"],
         ),
     ]
 )
@@ -44,6 +48,7 @@ SCHEMAS = ToolsSchema(
 class BookingTools:
     def __init__(self, tenant: Tenant, call_id: str, gate: ConfirmGate, db_path: str | None = None):
         self.tenant, self.call_id, self.gate, self.db_path = tenant, call_id, gate, db_path
+        self.lang = tenant.default_language  # the language of the last proposal: the confirmation is spoken in it
 
     def _today(self) -> str:
         return datetime.now(ZoneInfo(self.tenant.timezone)).strftime("%Y-%m-%d")
@@ -52,7 +57,7 @@ class BookingTools:
         day = date or self._today()
         return {"date": day, "free": store.free_slots(self.tenant.slots, self.tenant.id, day, self.db_path)}
 
-    def propose(self, name: str, service: str, slot: str, date: str | None = None) -> dict:
+    def propose(self, name: str, service: str, slot: str, date: str | None = None, language: str | None = None) -> dict:
         if not name.strip():
             return {"ok": False, "error": "name_missing", "next": "Ask the caller for their name, then call propose_booking again."}
         day = date or self._today()
@@ -65,19 +70,18 @@ class BookingTools:
         details = {"name": name.strip()[:60], "service": names[service.lower()], "slot": slot, "day": day}
         token = self.gate.propose(details)
         result = {"ok": True, "token": token, "read_back": details, "next": "Read these details to the caller and ask them to say yes."}
-        if self.tenant.default_language == "gu":
-            spoken = next((s["spoken"] for s in self.tenant.services if s["name"] == details["service"] and s["spoken"]), details["service"])
-            result["say"] = phrases.read_back(details["name"], spoken, day, slot, self._today())
+        self.lang = language if language in LANGS else self.tenant.default_language
+        # the Gujarati service name is written in Gujarati letters; Hindi and English say the listed name
+        spoken = next((s["spoken"] for s in self.tenant.services if s["name"] == details["service"] and s["spoken"]), details["service"]) if self.lang == "gu" else details["service"]
+        result["say"] = phrases.read_back(details["name"], spoken, day, slot, self._today(), self.lang)
         return result
 
-    def confirm(self, token: str) -> dict:
+    def confirm(self, token: str, language: str | None = None) -> dict:
+        self.lang = language if language in LANGS else self.lang  # the caller may have switched since the read-back
         ok, reason, details = self.gate.confirm(token)
         if not ok:
             return {"ok": False, "error": reason}
         booked = store.book(self.tenant.id, details["day"], details["slot"], details["name"], details["service"], self.call_id, self.db_path)
         if not booked:
             return {"ok": False, "error": "slot_just_taken", "free": store.free_slots(self.tenant.slots, self.tenant.id, details["day"], self.db_path)}
-        result = {"ok": True, "booked": details}
-        if self.tenant.default_language == "gu":
-            result["say"] = phrases.CONFIRMED
-        return result
+        return {"ok": True, "booked": details, "say": phrases.confirmed(self.lang)}

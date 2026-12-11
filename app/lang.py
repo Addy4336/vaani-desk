@@ -22,6 +22,13 @@ def detect(text: str) -> str:
     return top if shares[top] >= 0.8 else "mixed"
 
 
+def dominant(text: str, default: str) -> str:
+    """The language of a reply by its script (the prompt makes the LLM write each reply in one script); default when it has no letters."""
+    counts = {"gu": len(_GU.findall(text)), "hi": len(_HI.findall(text)), "en": len(_EN.findall(text))}
+    top = max(counts, key=counts.get)
+    return top if counts[top] else default
+
+
 def mix_summary(utterances: list[str]) -> dict:
     """Per-call language stats: counts per label and how many times the language switched."""
     labels = [detect(u) for u in utterances]

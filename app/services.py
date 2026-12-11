@@ -83,7 +83,9 @@ def build_stt(tenant: Tenant):
     if stt_vendor() == "deepgram":  # speech-to-text only; VOICE_PROVIDERS and TTS_PROVIDER stay as set
         from pipecat.services.deepgram.stt import DeepgramSTTService
 
-        # shortcut: one fixed language per business (gu/hi/en); Deepgram has no documented Gujarati/Hindi/English code-mix.
+        # One fixed language per business, on purpose. Measured on streamed clips (Dec 2026): language=multi writes Gujarati words
+        # in Telugu letters, while language=gu is exact on Gujarati and degrades readably on the others (Hindi comes out as
+        # Hindi in Gujarati letters, English mostly stays English). The LLM judges the caller's language by the words, not the script.
         return DeepgramSTTService(
             api_key=os.environ["DEEPGRAM_API_KEY"],
             settings=DeepgramSTTService.Settings(

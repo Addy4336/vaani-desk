@@ -28,16 +28,24 @@ LINES = [
     "હા, બરાબર છે.",
     "આભાર, બસ આટલું જ.",
 ]
+# A call that switches language: Gujarati, then Hindi, then English. Run with --script mixed.
+MIXED = [
+    ("gu", "નમસ્તે, મારે કાલે સાંજે પાંચ વાગ્યે ચેકઅપ અને ક્લિનિંગ માટે અપોઇન્ટમેન્ટ જોઈએ છે."),
+    ("hi", "मेरा नाम आदित्य है।"),
+    ("en", "Yes, that is correct."),
+    ("en", "No, that is all. Thank you."),
+]
+VOICES = {"gu": "gu-IN-DhwaniNeural", "hi": "hi-IN-SwaraNeural", "en": "en-IN-NeerjaNeural"}
 RATE = 48000
 
 
-def caller_clip(i: int, text: str) -> np.ndarray:
-    path = ROOT / "data" / "voice_test" / f"sim_line{i}.pcm"
+def caller_clip(i: int, text: str, lang: str = "gu", script: str = "") -> np.ndarray:
+    path = ROOT / "data" / "voice_test" / f"sim_{script}line{i}.pcm"
     if not path.exists():
         import azure.cognitiveservices.speech as speechsdk
 
         cfg = speechsdk.SpeechConfig(subscription=os.environ["AZURE_SPEECH_KEY"], region=os.environ["AZURE_SPEECH_REGION"])
-        cfg.speech_synthesis_voice_name = "gu-IN-DhwaniNeural"
+        cfg.speech_synthesis_voice_name = VOICES[lang]
         cfg.set_speech_synthesis_output_format(speechsdk.SpeechSynthesisOutputFormat.Raw16Khz16BitMonoPcm)
         result = speechsdk.SpeechSynthesizer(speech_config=cfg, audio_config=None).speak_text_async(text).get()
         assert result.reason == speechsdk.ResultReason.SynthesizingAudioCompleted, result.reason
@@ -71,7 +79,7 @@ class Caller(MediaStreamTrack):
         return frame
 
 
-async def main(url: str, tenant: str):
+async def main(url: str, tenant: str, script: str):
     caller, heard = Caller(), []  # heard: (monotonic time, rms, samples, sample rate)
     pc = RTCPeerConnection()
     pc.addTrack(caller)
@@ -114,8 +122,9 @@ async def main(url: str, tenant: str):
     print("call started, waiting for the greeting")
     lat = await wait_bot_turn("connect", start)
     print(f"  greeting heard after {lat:.1f}s" if lat is not None else "  NO GREETING")
-    for i, line in enumerate(LINES):
-        caller.say(caller_clip(i, line))
+    lines = MIXED if script == "mixed" else [("gu", t) for t in LINES]
+    for i, (lang, line) in enumerate(lines):
+        caller.say(caller_clip(i, line, lang, "mixed_" if script == "mixed" else ""))
         while time.monotonic() < caller.spoke_until + 0.1:
             await asyncio.sleep(0.05)
         lat = await wait_bot_turn(f"line {i + 1}", caller.spoke_until)
@@ -138,4 +147,5 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://localhost:8000")
     ap.add_argument("--tenant", default="dr_shah_dental")
+    ap.add_argument("--script", choices=["gujarati", "mixed"], default="gujarati")
     asyncio.run(main(**vars(ap.parse_args())))

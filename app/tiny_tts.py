@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 from loguru import logger
 
+from app.lang import dominant
 from pipecat.frames.frames import ErrorFrame, Frame
 from pipecat.services.settings import TTSSettings
 from pipecat.services.tts_service import TTSService
@@ -59,8 +60,14 @@ def _render(tts, voice: str, text: str) -> bytes:
     return (np.clip(wav, -1.0, 1.0) * 32767).astype(np.int16).tobytes()
 
 
+def available(lang: str) -> bool:
+    return (MODEL_ROOT / f"indic-tiny-tts-{LANG_DIR[lang]}" / "onnx").is_dir()
+
+
 def warm(tenants) -> None:
-    """Load each tenant's model and render its greeting now, so the first call after a restart starts as fast as the rest."""
+    """Load every installed language model and render each tenant's greeting now, so neither the first call nor the first language switch waits."""
+    for lang in filter(available, LANG_DIR):
+        _load(lang)
     for t in tenants:
         _render(_load(t.default_language), t.voice, _SPEAKABLE.sub("", _DIRECTIONS.sub("", t.greeting_for(t.default_language))))
 
@@ -78,6 +85,7 @@ class TinyTTSService(TTSService):
             settings=self.Settings(model=None, voice=voice, language=None),
             **kwargs,
         )
+        self._lang = lang
         self._tts = _load(lang)
 
     def can_generate_metrics(self) -> bool:
@@ -86,12 +94,14 @@ class TinyTTSService(TTSService):
     async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
         try:
             await self.start_tts_usage_metrics(text)
-            pcm = await asyncio.to_thread(_render, self._tts, self._settings.voice, _SPEAKABLE.sub("", _DIRECTIONS.sub("", text)))
+            lang = dominant(text, self._lang)  # each reply is spoken by the model of the language it is written in
+            tts = self._tts if lang == self._lang or not available(lang) else await asyncio.to_thread(_load, lang)  # no model installed: the default voice reads it
+            pcm = await asyncio.to_thread(_render, tts, self._settings.voice, _SPEAKABLE.sub("", _DIRECTIONS.sub("", text)))
 
             async def one_chunk():
                 yield pcm
 
-            async for frame in self._stream_audio_frames_from_iterator(one_chunk(), in_sample_rate=self._tts.sample_rate, context_id=context_id):
+            async for frame in self._stream_audio_frames_from_iterator(one_chunk(), in_sample_rate=tts.sample_rate, context_id=context_id):
                 await self.stop_ttfb_metrics()
                 yield frame
         except Exception as e:

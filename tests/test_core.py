@@ -249,3 +249,41 @@ def test_one_broken_supabase_agent_is_skipped_and_the_others_keep_answering(monk
 def test_propose_refuses_an_empty_name_so_the_bot_has_to_ask(tenants, db):
     r = BookingTools(tenants["dr_shah_dental"], "c", ConfirmGate(), db).propose(" ", "Check-up and cleaning", "10:00")
     assert r["ok"] is False and r["error"] == "name_missing"
+
+
+def test_dominant_language_follows_the_script_of_a_reply():
+    from app.lang import dominant
+
+    assert dominant("નમસ્તે, કેમ છો?", "en") == "gu" and dominant("नमस्ते, कैसे हैं?", "gu") == "hi"
+    assert dominant("Hello, how are you?", "gu") == "en" and dominant("123 ?", "hi") == "hi"
+    assert dominant("નમસ્તે Dentist અપોઇન્ટમેન્ટ", "en") == "gu"  # a stray English word does not flip a Gujarati reply
+
+
+def test_hindi_and_english_read_backs_are_fixed_text_with_the_right_day_and_time():
+    from app import phrases
+
+    assert phrases.read_back("आदित्य", "Root canal", "2026-12-11", "17:00", "2026-12-10", "hi") == (
+        "तो आदित्य, Root canal के लिए कल शाम पाँच बजे बुकिंग रखूँ? हाँ कहेंगे तो पक्का कर दूँ।")
+    assert "आज दोपहर दो बजे" in phrases.read_back("a", "b", "2026-12-10", "14:00", "2026-12-10", "hi")
+    assert "15 दिसंबर को रात साढ़े नौ बजे" in phrases.read_back("a", "b", "2026-12-15", "21:30", "2026-12-10", "hi")
+    assert phrases.read_back("Aditya", "Root canal", "2026-12-11", "17:00", "2026-12-10", "en") == (
+        "So Aditya, a booking for Root canal tomorrow at 5:00 PM. Shall I confirm it? Say yes and I will.")
+    assert "on December 15 at 9:30 PM" in phrases.read_back("a", "b", "2026-12-15", "21:30", "2026-12-10", "en")
+    assert "12:00 PM" in phrases.read_back("a", "b", "2026-12-10", "12:00", "2026-12-10", "en")
+
+
+def test_the_booking_is_read_back_and_confirmed_in_the_language_the_caller_used(tenants, db):
+    gate = ConfirmGate()
+    tools = BookingTools(tenants["dr_shah_dental"], "c1", gate, db)  # a Gujarati business
+    r = tools.propose("Aditya", "Root canal", "10:00", "2030-01-01", "en")
+    assert r["say"].startswith("So Aditya, a booking for Root canal on January 1 at 10:00 AM")
+    gate.note_user_turn()  # the caller says yes
+    assert tools.confirm(r["token"])["say"].startswith("Done, your booking is confirmed")
+    r = tools.propose("आदित्य", "Root canal", "11:00", "2030-01-01", "hi")
+    gate.note_user_turn()
+    assert tools.confirm(r["token"])["say"].startswith("ठीक है")
+    r = tools.propose("આદિત્ય", "Root canal", "12:00", "2030-01-01", "fr")  # unknown: the business's own language
+    assert r["say"].startswith("તો આદિત્ય, રૂટ કેનાલ")
+    r = tools.propose("Aditya", "Root canal", "15:00", "2030-01-01", "hi")
+    gate.note_user_turn()
+    assert tools.confirm(r["token"], "en")["say"].startswith("Done, your booking")  # the caller switched to English after the Hindi read-back

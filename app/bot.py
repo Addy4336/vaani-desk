@@ -62,10 +62,10 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
 
     async def propose_booking(params):
         a = params.arguments
-        await params.result_callback(tools.propose(a.get("name") or "", a.get("service") or "", a.get("slot") or "", a.get("date")))
+        await params.result_callback(tools.propose(a.get("name") or "", a.get("service") or "", a.get("slot") or "", a.get("date"), a.get("language")))
 
     async def confirm_booking(params):
-        result = tools.confirm(params.arguments.get("token") or "")
+        result = tools.confirm(params.arguments.get("token") or "", params.arguments.get("language"))
         booked["done"] = booked["done"] or result.get("ok", False)
         await params.result_callback(result)
 

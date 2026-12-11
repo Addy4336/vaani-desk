@@ -11,6 +11,7 @@ from collections.abc import AsyncGenerator
 import httpx
 from loguru import logger
 
+from app.lang import dominant
 from app.tiny_tts import _DIRECTIONS
 from pipecat.frames.frames import ErrorFrame, Frame
 from pipecat.services.settings import TTSSettings
@@ -18,8 +19,13 @@ from pipecat.services.tts_service import TTSService
 
 API = "https://api.plivo.com/v1/Account/{auth_id}/TTS/"
 RATE_PER_1K_CHARS = 0.65  # Rs
-# Plivo's Gujarati voices are both male (docs, Nov 2026). Only Gujarati is wired until another language is listened to.
-VOICE_IDS = {("gu", "male"): "xHCIssLpg7mFHuxJAl5D"}  # Hiren; Nirav is 9ZCJ1Lca7nXQprCrubMG (KOYAL_VOICE_ID overrides)
+# Plivo's Gujarati voices are both male (`plivo tts voices --language gu`, Dec 2026), so there is no female Gujarati.
+# Gujarati (Hiren) was chosen by ear; the Hindi and English ones are the first of each gender, NOT yet listened to.
+VOICE_IDS = {
+    ("gu", "male"): "xHCIssLpg7mFHuxJAl5D",  # Hiren; Nirav is 9ZCJ1Lca7nXQprCrubMG (KOYAL_VOICE_ID overrides)
+    ("hi", "male"): "OmziUEKO4d83QuGMo3bP", ("hi", "female"): "Hiqcy02wuf8a4sCMcdNO",  # Aman, Ritika
+    ("en", "male"): "34AUgJTl9p1TLO99Mc7E", ("en", "female"): "3gVUACYdS3ibtu8qPruB",  # Karan, Prerna (en-IN)
+}
 _OUTPUT_RATE = 24000  # Plivo resamples server-side; Pipecat resamples to the pipeline rate
 
 
@@ -37,7 +43,7 @@ class KoyalTTSService(TTSService):
 
     def __init__(self, *, lang: str, voice: str, auth_id: str, auth_token: str, client: httpx.AsyncClient | None = None, **kwargs):
         super().__init__(push_start_frame=True, push_stop_frame=True, settings=self.Settings(model=None, voice=voice_id(lang, voice), language=None), **kwargs)
-        self._lang = lang
+        self._lang, self._gender = lang, voice
         self._url = API.format(auth_id=auth_id)
         self._client = client or httpx.AsyncClient(auth=(auth_id, auth_token), timeout=30)
         self._chars = 0
@@ -50,7 +56,11 @@ class KoyalTTSService(TTSService):
         if not text:
             return
         self._chars += len(text)
-        body = {"voice_id": self._settings.voice, "text": text, "language": self._lang,
+        lang = dominant(text, self._lang)  # each reply is spoken by the voice of the language it is written in
+        voice = self._settings.voice if lang == self._lang else VOICE_IDS.get((lang, self._gender))
+        if voice is None:  # no voice of this gender in that language: the default voice reads it
+            lang, voice = self._lang, self._settings.voice
+        body = {"voice_id": voice, "text": text, "language": lang,
                 "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": _OUTPUT_RATE}}
         try:
             await self.start_tts_usage_metrics(text)
