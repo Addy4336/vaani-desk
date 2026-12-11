@@ -8,34 +8,36 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/app-shell";
 import { listAgents } from "@/lib/agents-store";
 import type { AgentConfig } from "@/lib/agent";
+import { useT } from "@/lib/i18n";
 
 export default function AgentsPage() {
   const [agents, setAgents] = useState<AgentConfig[] | null | "error">(null);
+  const { t } = useT();
   useEffect(() => {
     listAgents().then(setAgents, () => setAgents("error"));
   }, []);
 
   return (
     <>
-      <PageHeader title="Your agents">
-        <Button asChild size="sm"><Link href="/agents/new"><PlusIcon /> New agent</Link></Button>
+      <PageHeader title={t("yourAgents")}>
+        <Button asChild size="sm"><Link href="/agents/new"><PlusIcon /> {t("newAgent")}</Link></Button>
       </PageHeader>
       <div className="max-w-3xl px-4 py-6 md:px-10">
         <div className="rounded-md border bg-card">
           {agents === null ? (
-            <div aria-busy="true" aria-label="Loading agents">
+            <div aria-busy="true" aria-label={t("loadingAgents")}>
               {[0, 1].map((k) => <div key={k} className="border-b border-hairline-soft px-4 py-4 last:border-0"><Skeleton className="h-4 w-1/2 bg-muted" /></div>)}
             </div>
           ) : agents === "error" ? (
             <div className="px-4 py-8" role="alert">
-              <p className="font-semibold">Could not load your agents</p>
-              <p className="mt-1 text-sm text-muted-foreground">Check your internet connection, then reload the page.</p>
+              <p className="font-semibold">{t("agentsErr")}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{t("checkNet")}</p>
             </div>
           ) : agents.length === 0 ? (
             <div className="px-4 py-8">
-              <p className="font-semibold">No agents yet</p>
-              <p className="mt-1 text-sm text-muted-foreground">Pick a template and you can talk to your agent in a few minutes.</p>
-              <Button asChild className="mt-4"><Link href="/agents/new">Build your first agent</Link></Button>
+              <p className="font-semibold">{t("noAgents")}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{t("noAgentsBody")}</p>
+              <Button asChild className="mt-4"><Link href="/agents/new">{t("buildFirst")}</Link></Button>
             </div>
           ) : (
             <ul>

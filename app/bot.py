@@ -27,7 +27,7 @@ from pipecat.workers.runner import WorkerRunner
 from app import store
 from app.config import Tenant, build_system_prompt
 from app.gate import ConfirmGate
-from app.lang import mix_summary
+from app.lang import mix_summary, turn_language
 from app.services import SAMPLE_RATE, build_llm, build_stt, build_tts
 from app.tools import SCHEMAS, BookingTools
 
@@ -50,6 +50,8 @@ def plivo_transport(websocket: WebSocket, stream_id: str, call_id: str) -> FastA
 
 async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, caller_tail: str, sample_rate: int = SAMPLE_RATE, phone: bool = False) -> None:
     store.start_call(call_id, tenant.id, caller_hash, caller_tail)
+    await asyncio.to_thread(store.log_call, call_id, tenant.id, phone, caller_tail)
+    transcript: list[dict] = []
     gate = ConfirmGate()
     tools = BookingTools(tenant, call_id, gate)
     heard: list[str] = []
@@ -59,14 +61,14 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
 
     # Pipecat calls handler(params) only; the LLM's arguments are in params.arguments.
     async def get_free_slots(params):
-        await params.result_callback(tools.free_slots(params.arguments.get("date")))
+        await params.result_callback(await asyncio.to_thread(tools.free_slots, params.arguments.get("date")))
 
     async def propose_booking(params):
         a = params.arguments
-        await params.result_callback(tools.propose(a.get("name") or "", a.get("service") or "", a.get("slot") or "", a.get("date"), a.get("language")))
+        await params.result_callback(await asyncio.to_thread(tools.propose, a.get("name") or "", a.get("service") or "", a.get("slot") or "", a.get("date"), a.get("language")))
 
     async def confirm_booking(params):
-        result = tools.confirm(params.arguments.get("token") or "", params.arguments.get("language"))
+        result = await asyncio.to_thread(tools.confirm, params.arguments.get("token") or "", params.arguments.get("language"))
         booked["done"] = booked["done"] or result.get("ok", False)
         if result.get("ok"):  # the browser test panel shows it as a posted slip; phone calls ignore it
             b = result["booked"]
@@ -92,14 +94,18 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
     async def on_user_turn_stopped(aggregator, strategy, message):
         gate.note_user_turn()
         text = getattr(message, "content", "") or ""
-        tools.last_heard = text
         if text:
+            tools.hear(text)
+            transcript.append({"role": "caller", "text": text, "lang": turn_language(text)})  # the recogniser writes every language in one script, so mark the real one
             heard.append(text)
             logger.info(f"call {call_id} caller: {text}")
 
     @assistant_agg.event_handler("on_assistant_turn_stopped")
     async def on_assistant_turn_stopped(aggregator, message):
-        logger.info(f"call {call_id} bot: {getattr(message, 'content', '')}")
+        text = getattr(message, "content", "") or ""
+        if text:
+            transcript.append({"role": "agent", "text": text, "lang": turn_language(text)})
+        logger.info(f"call {call_id} bot: {text}")
 
     pipeline = Pipeline([transport.input(), build_stt(tenant), user_agg, llm, build_tts(tenant, sample_rate, phone), transport.output(), assistant_agg])
     worker = PipelineWorker(
@@ -133,4 +139,5 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
         guard_task.cancel()
         outcome = "booked" if booked["done"] else ("timeout" if time.monotonic() - started >= MAX_CALL_SECONDS - 1 else "answered")
         store.end_call(call_id, outcome, mix_summary(heard))
+        await asyncio.to_thread(store.log_call, call_id, tenant.id, phone, caller_tail, None, seconds=round(time.monotonic() - started, 1), outcome=outcome, languages=tools.call_lang.counts, transcript=transcript)
         logger.info(f"call {call_id} ended outcome={outcome}")

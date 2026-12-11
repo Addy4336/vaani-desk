@@ -43,6 +43,44 @@ def is_ack(text: str) -> bool:
     return 0 < len(words) <= 6 and all(w in _ACK for w in words)
 
 
+# Hindi spoken to a Gujarati-default call arrives in Gujarati letters (the STT writes everything in the agent's script), so it is told
+# apart by its words. shortcut: a small marker list, not a classifier; English said in Gujarati letters is not detected, extend if calls show it.
+_HI_IN_GU = {"હૈ", "હૈં", "મેરા", "મેરી", "મેરે", "મુઝે", "મુજે", "ચાહિએ", "ચાહિયે", "નહીં", "નહી", "કરના", "કીજિએ", "ક્યા", "કૌન", "હું", "થા", "હમ", "તુમ", "મૈં", "મૈ", "કલ", "આપકા", "આપકી", "અભી", "બહુત", "લેકિન", "ઔર"}
+_GU_WORDS = {"છે", "છું", "છો", "મારું", "મારો", "મારી", "મને", "જોઈએ", "તમે", "શું", "નથી", "કાલે", "હતું", "તમારું", "અને", "પણ", "ના", "કેમ", "ક્યારે", "કયા", "કેટલા"}
+
+
+def turn_language(text: str) -> str | None:
+    """gu, hi or en for one caller turn, by script and then by words; None when it cannot tell."""
+    label = detect(text)
+    if label not in ("gu", "hi", "en"):
+        return None
+    if label != "gu":
+        return label
+    words = [w.strip(".,!?।;:'\"-") for w in text.split()]
+    return "hi" if sum(w in _HI_IN_GU for w in words) > sum(w in _GU_WORDS for w in words) else "gu"
+
+
+class CallLanguage:
+    """The call's language: starts as the agent's default and moves only after two substantive caller turns in a row in another language."""
+
+    def __init__(self, default: str):
+        self.current, self.counts = default, {}
+        self._cand, self._n = None, 0
+
+    def hear(self, text: str) -> str:
+        label = None if is_ack(text) else turn_language(text)  # an ack or an unclear turn neither breaks nor extends a streak
+        if label:
+            self.counts[label] = self.counts.get(label, 0) + 1
+            if label == self.current:
+                self._cand, self._n = None, 0
+            else:
+                self._n = self._n + 1 if label == self._cand else 1
+                self._cand = label
+                if self._n >= 2:
+                    self.current, self._cand, self._n = label, None, 0
+        return self.current
+
+
 def mix_summary(utterances: list[str]) -> dict:
     """Per-call language stats: counts per label and how many times the language switched."""
     labels = [detect(u) for u in utterances]

@@ -154,6 +154,8 @@
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
+/* letter-spacing breaks Gujarati conjuncts; the interface language sets <html lang> */
+:lang(gu) .label-caps, :lang(gu) .stamp-text { letter-spacing: normal; }
 .stamp { animation: stamp-land 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both; transform: rotate(-6deg); }
 .line-in { animation: line-in 260ms cubic-bezier(0.23, 1, 0.32, 1) both; }
 @media (prefers-reduced-motion: reduce) {

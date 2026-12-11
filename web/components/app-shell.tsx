@@ -10,19 +10,21 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/s
 import { listAgents } from "@/lib/agents-store";
 import { supabase } from "@/lib/supabase";
 import type { AgentConfig } from "@/lib/agent";
+import { LangSwitch } from "@/components/lang-switch";
+import { locale, useT } from "@/lib/i18n";
 
 // agent: the open agent; null when the organisation has none; undefined while loading or if the list failed.
 function Rail({ agent, onNavigate }: { agent: AgentConfig | null | undefined; onNavigate?: () => void }) {
   const path = usePathname();
   const router = useRouter();
+  const { t } = useT();
   const setup = agent ? `/agents/${agent.id}` : agent === null ? "/agents/new" : "/agents";
   const nav = [
-    { href: setup, label: "Agent setup" },
-    { href: agent ? `${setup}#test-call` : setup, label: "Test call" },
-    { href: "/calls", label: "Calls" },
-    { href: "/bookings", label: "Bookings" },
-    { href: "/phone-number", label: "Phone number" },
-    { href: "/settings", label: "Settings" },
+    { href: setup, label: t("navSetup"), key: "setup" },
+    { href: agent ? `${setup}#test-call` : setup, label: t("navTest"), key: "test" },
+    { href: "/calls", label: t("navCalls"), key: "calls" },
+    { href: "/bookings", label: t("navBookings"), key: "bookings" },
+    // Phone number and Settings stay routable but are hidden until they work
   ];
   return (
     <div className="flex h-full flex-col py-7 text-rail-foreground">
@@ -30,7 +32,7 @@ function Rail({ agent, onNavigate }: { agent: AgentConfig | null | undefined; on
         <Link href="/" className="font-heading text-[26px] font-extrabold leading-none [font-stretch:80%]" onClick={onNavigate}>
           VaaniDesk
         </Link>
-        <p className="mt-1.5 text-xs opacity-80">AI receptionist, Gujarati · Hindi · English</p>
+        <p className="mt-1.5 text-xs opacity-80">{t("tagline")}</p>
       </div>
       <Link href="/agents" onClick={onNavigate} className="mx-4 mb-6 block rounded-md border border-rail-foreground/35 p-3.5 outline-offset-2 hover:bg-black/10 focus-visible:outline-rail-foreground">
         {agent ? (
@@ -39,16 +41,16 @@ function Rail({ agent, onNavigate }: { agent: AgentConfig | null | undefined; on
             <p className="truncate text-[13px] opacity-85">{agent.address.split(",").slice(-2).join(",").trim() || agent.kind}</p>
           </>
         ) : (
-          <p className="text-[13px] opacity-85">{agent === null ? "No agent yet. Pick a template to start." : "Your agents"}</p>
+          <p className="text-[13px] opacity-85">{agent === null ? t("noAgentRail") : t("yourAgents")}</p>
         )}
-        <p className="mt-1.5 text-xs underline underline-offset-2 opacity-85">All agents</p>
+        <p className="mt-1.5 text-xs underline underline-offset-2 opacity-85">{t("allAgents")}</p>
       </Link>
-      <nav aria-label="Main">
+      <nav aria-label={t("mainNav")}>
         {nav.map((n) => {
-          const on = n.label === "Agent setup" ? path.startsWith("/agents") : path === n.href;
+          const on = n.key === "setup" ? path.startsWith("/agents") : path === n.href;
           return (
             <Link
-              key={n.label}
+              key={n.key}
               href={n.href}
               onClick={onNavigate}
               aria-current={on ? "page" : undefined}
@@ -62,7 +64,8 @@ function Rail({ agent, onNavigate }: { agent: AgentConfig | null | undefined; on
         })}
       </nav>
       <div className="mt-auto grid gap-2 px-6 pt-6 text-xs">
-        <p className="opacity-85">Free plan · browser test calls</p>
+        <p className="opacity-85">{t("plan")}</p>
+        <LangSwitch className="w-fit" />
         <div className="flex items-center justify-between gap-2">
           <Button
             variant="ghost"
@@ -70,7 +73,7 @@ function Rail({ agent, onNavigate }: { agent: AgentConfig | null | undefined; on
             className="-ml-2 text-rail-foreground hover:bg-black/15 hover:text-rail-foreground"
             onClick={async () => { await supabase.auth.signOut(); router.replace("/login"); }}
           >
-            <LogOutIcon /> Sign out
+            <LogOutIcon /> {t("signOut")}
           </Button>
           <ThemeToggle />
         </div>
@@ -81,13 +84,14 @@ function Rail({ agent, onNavigate }: { agent: AgentConfig | null | undefined; on
 
 function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
+  const { t } = useT();
   const dark = resolvedTheme === "dark";
   return (
     <Button
       variant="ghost"
       size="icon-sm"
       className="text-rail-foreground hover:bg-black/15 hover:text-rail-foreground"
-      aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
+      aria-label={dark ? t("toLight") : t("toDark")}
       onClick={() => setTheme(dark ? "light" : "dark")}
     >
       {dark ? <SunIcon /> : <MoonIcon />}
@@ -99,6 +103,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [agent, setAgent] = useState<AgentConfig | null | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const path = usePathname();
+  const { t } = useT();
 
   useEffect(() => {
     const slug = path.match(/^\/agents\/([a-z0-9_]+)/)?.[1];
@@ -115,12 +120,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Link href="/" className="font-heading text-[22px] font-extrabold [font-stretch:80%]">VaaniDesk</Link>
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label="Open menu" className="text-rail-foreground hover:bg-black/15 hover:text-rail-foreground">
+            <Button variant="ghost" size="icon" aria-label={t("openMenu")} className="text-rail-foreground hover:bg-black/15 hover:text-rail-foreground">
               <MenuIcon />
             </Button>
           </SheetTrigger>
           <SheetContent side="left" className="w-[280px] border-r-[6px] border-turmeric bg-rail p-0 text-rail-foreground">
-            <SheetTitle className="sr-only">Menu</SheetTitle>
+            <SheetTitle className="sr-only">{t("menu")}</SheetTitle>
             <Rail agent={agent} onNavigate={() => setOpen(false)} />
           </SheetContent>
         </Sheet>
@@ -131,17 +136,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 function DateLine() {
-  const date = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date());
-  return <p className="label-caps text-primary" suppressHydrationWarning>{date} · Day register</p>;
+  const { t, lang } = useT();
+  const date = new Intl.DateTimeFormat(locale[lang], { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date());
+  return <p className="label-caps text-primary" suppressHydrationWarning>{date} · {t("dayRegister")}</p>;
 }
 
 export function PageHeader({ title, children }: { title: string; children?: React.ReactNode }) {
+  const { t } = useT();
   return (
     <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b px-5 pb-4 pt-6 md:px-10">
       <h1 className="text-[28px] font-bold leading-none md:text-[34px]">{title}</h1>
       <div className="flex items-center gap-4">
         {children}
-        <Suspense fallback={<p className="label-caps text-primary">Day register</p>}><DateLine /></Suspense>
+        <Suspense fallback={<p className="label-caps text-primary">{t("dayRegister")}</p>}><DateLine /></Suspense>
       </div>
     </header>
   );

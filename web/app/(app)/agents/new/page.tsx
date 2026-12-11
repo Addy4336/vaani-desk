@@ -10,14 +10,17 @@ import { PageHeader } from "@/components/app-shell";
 import { blankConfig, templates } from "@/lib/templates";
 import { slugify, type Lang } from "@/lib/agent";
 import { createAgent } from "@/lib/agents-store";
+import { useT, type Key } from "@/lib/i18n";
 
-const choices = [...templates.map((t) => ({ key: t.key, label: t.label, blurb: t.blurb, example: t.example as Partial<Record<Lang, string>>, config: t.config })), { key: "blank", label: "Start blank", blurb: "An empty register. Fill in every field yourself.", example: {}, config: blankConfig }];
+// label / blurb come from the i18n dictionary (tpl_<key>, tpl_<key>_blurb)
+const choices = [...templates.map((t) => ({ key: t.key, example: t.example as Partial<Record<Lang, string>>, config: t.config })), { key: "blank", example: {}, config: blankConfig }];
 
 export default function NewAgentPage() {
   const router = useRouter();
   const [pick, setPick] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Key | "">("");
+  const { t, lang } = useT();
   const [busy, setBusy] = useState(false);
   const [local, setLocal] = useState<{ gu: string; hi: string }>({ gu: "", hi: "" });
   // cacheComponents keeps this page mounted but hidden after navigating away; render nothing while hidden so no
@@ -29,7 +32,7 @@ export default function NewAgentPage() {
     e.preventDefault();
     if (!chosen) return;
     const base = slugify(name);
-    if (base.length < 2) return setError("Use at least two letters or numbers in the name.");
+    if (base.length < 2) return setError("nameTooShort");
     setBusy(true);
     // the name was checked above, so no greeting is left with a blank where the name goes
     const greeting = Object.fromEntries(Object.entries(chosen.config.greeting).map(([k, v]) => {
@@ -43,25 +46,25 @@ export default function NewAgentPage() {
       router.push(`/agents/${id}`);
     } catch {
       setBusy(false);
-      setError("Could not save the agent. Check your connection and try again.");
+      setError("agentSaveErr");
     }
   }
 
   if (pathname !== "/agents/new") return null;
   return (
     <>
-      <PageHeader title="Build a new agent" />
+      <PageHeader title={t("newTitle")} />
       <div className="max-w-4xl px-4 py-6 md:px-10">
-        <p className="mb-5 max-w-prose text-muted-foreground">Pick the kind of business closest to yours. The template fills in services, prices, slots and a greeting in Gujarati, Hindi and English; you change anything after.</p>
+        <p className="mb-5 max-w-prose text-muted-foreground">{t("newIntro")}</p>
         <fieldset>
-          <legend className="label-caps mb-2 text-primary">Template</legend>
+          <legend className="label-caps mb-2 text-primary">{t("template")}</legend>
           <div className="overflow-hidden rounded-md border bg-card">
             {choices.map((c) => (
               <label key={c.key} className={`flex cursor-pointer items-start gap-3 border-b border-hairline-soft px-4 py-3.5 last:border-0 has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-ring ${pick === c.key ? "bg-muted" : "hover:bg-muted/60"}`}>
                 <input type="radio" name="template" value={c.key} checked={pick === c.key} onChange={() => { setPick(c.key); setError(""); }} className="mt-1.5 size-4 accent-primary" />
                 <span className="grid flex-1 gap-0.5 sm:grid-cols-[180px_1fr] sm:gap-4">
-                  <span className="font-heading text-lg font-bold [font-stretch:85%]">{c.label}</span>
-                  <span className="text-sm text-muted-foreground">{c.blurb}{c.example.en && <> Example: {c.example.en}.</>}</span>
+                  <span className="font-heading text-lg font-bold [font-stretch:85%]">{t(`tpl_${c.key}` as Key)}</span>
+                  <span className="text-sm text-muted-foreground">{t(`tpl_${c.key}_blurb` as Key)}{c.example.en && <> {t("example")} <span lang={lang}>{c.example[lang]}</span>.</>}</span>
                 </span>
               </label>
             ))}
@@ -69,14 +72,14 @@ export default function NewAgentPage() {
         </fieldset>
         {chosen && (
           <form onSubmit={create} className="mt-6 grid max-w-md gap-2">
-            <Label htmlFor="bname" className="font-semibold">What is your business called?</Label>
-            <Input id="bname" autoFocus value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder={chosen.example.en || "e.g. Mehta Eye Clinic"} aria-invalid={!!error} aria-describedby="bname-hint" />
-            <p id="bname-hint" className={`text-xs ${error ? "text-destructive" : "text-muted-foreground"}`}>{error || (name ? `Web address: /agents/${slugify(name) || "…"}` : "You can change it later.")}</p>
-            <Label htmlFor="bname-gu" className="mt-2 text-xs font-semibold text-muted-foreground">Name in Gujarati letters (optional)</Label>
-            <Input id="bname-gu" lang="gu" value={local.gu} onChange={(e) => setLocal({ ...local, gu: e.target.value })} placeholder="e.g. શાહ ડેન્ટલ ક્લિનિક" />
-            <Label htmlFor="bname-hi" className="mt-2 text-xs font-semibold text-muted-foreground">Name in Hindi letters (optional)</Label>
-            <Input id="bname-hi" lang="hi" value={local.hi} onChange={(e) => setLocal({ ...local, hi: e.target.value })} placeholder="e.g. शाह डेंटल क्लिनिक" />
-            <Button type="submit" disabled={busy || !name.trim()} className="mt-2 w-fit">Create agent <ArrowRightIcon /></Button>
+            <Label htmlFor="bname" className="font-semibold">{t("bnameQ")}</Label>
+            <Input id="bname" autoFocus value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder={chosen.example.en || `${t("eg")} Mehta Eye Clinic`} aria-invalid={!!error} aria-describedby="bname-hint" />
+            <p id="bname-hint" className={`text-xs ${error ? "text-destructive" : "text-muted-foreground"}`}>{error ? t(error) : name ? `${t("webAddress")} /agents/${slugify(name) || "…"}` : t("changeLater")}</p>
+            <Label htmlFor="bname-gu" className="mt-2 text-xs font-semibold text-muted-foreground">{t("nameGu")}</Label>
+            <Input id="bname-gu" lang="gu" value={local.gu} onChange={(e) => setLocal({ ...local, gu: e.target.value })} placeholder={`${t("eg")} શાહ ડેન્ટલ ક્લિનિક`} />
+            <Label htmlFor="bname-hi" className="mt-2 text-xs font-semibold text-muted-foreground">{t("nameHi")}</Label>
+            <Input id="bname-hi" lang="hi" value={local.hi} onChange={(e) => setLocal({ ...local, hi: e.target.value })} placeholder={`${t("eg")} शाह डेंटल क्लिनिक`} />
+            <Button type="submit" disabled={busy || !name.trim()} className="mt-2 w-fit">{t("createAgent")} <ArrowRightIcon /></Button>
           </form>
         )}
       </div>

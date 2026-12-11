@@ -16,6 +16,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" suppressHydrationWarning className={`${anek.variable} ${muktaVaani.variable} ${mukta.variable} h-full antialiased`}>
+      <head>
+        {/* interface language chosen in lib/i18n.ts, applied before paint */}
+        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("vd-ui-lang")==="gu")document.documentElement.lang="gu"}catch(e){}` }} />
+      </head>
       <body className="min-h-full flex flex-col">
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
           {children}

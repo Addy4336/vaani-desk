@@ -8,6 +8,10 @@ import os
 import sqlite3
 import time
 from contextlib import contextmanager
+from datetime import datetime, timezone
+
+import httpx
+from loguru import logger
 
 DB_PATH = os.getenv("DB_PATH", "data/vaani.db")
 SALT = os.getenv("CALLER_HASH_SALT", "vaani-local-salt")
@@ -46,6 +50,7 @@ def conn(path: str | None = None):
         c.close()
 
 
+# The spend guard (calls_today / minutes_today) always reads local SQLite, even when Supabase holds the history: it must work offline and stay fast.
 def start_call(call_id: str, tenant: str, chash: str, tail: str, path: str | None = None, now: float | None = None) -> None:
     with conn(path) as c:
         c.execute(
@@ -77,14 +82,43 @@ def minutes_today(path: str | None = None, now: float | None = None) -> float:
     return row[0] / 60
 
 
+def _sb() -> tuple[str, dict] | None:
+    """REST base and headers when Supabase is configured (the same env as config.supabase_tenants), else None."""
+    url, key = os.getenv("SUPABASE_URL", ""), os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    if not url or not key:
+        return None
+    return f"{url.rstrip('/')}/rest/v1", {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json", "Prefer": "return=minimal"}
+
+
 def free_slots(tenant_slots: tuple[str, ...], tenant: str, day: str, path: str | None = None) -> list[str]:
-    with conn(path) as c:
-        taken = {r["slot"] for r in c.execute("SELECT slot FROM bookings WHERE tenant=? AND day=?", (tenant, day))}
+    if sb := _sb():
+        try:
+            r = httpx.get(f"{sb[0]}/bookings", params={"select": "slot", "agent_slug": f"eq.{tenant}", "day": f"eq.{day}"}, headers=sb[1], timeout=3)
+            r.raise_for_status()
+            taken = {row["slot"] for row in r.json()}
+        except Exception as e:
+            logger.warning(f"supabase slots not read: {e}")
+            return []  # unknown is not free: offer nothing rather than a slot that may be taken
+    else:
+        with conn(path) as c:
+            taken = {r["slot"] for r in c.execute("SELECT slot FROM bookings WHERE tenant=? AND day=?", (tenant, day))}
     return [s for s in tenant_slots if s not in taken]
 
 
 def book(tenant: str, day: str, slot: str, name: str, service: str, call_id: str | None, path: str | None = None) -> bool:
-    """Returns False if the slot is already taken (unique constraint, so races are safe)."""
+    """Returns False if the slot is already taken (unique constraint, so races are safe) or could not be written."""
+    if sb := _sb():
+        row = {"agent_slug": tenant, "call_id": call_id, "name": name, "service": service, "day": day, "slot": slot}
+        try:
+            r = httpx.post(f"{sb[0]}/bookings", json=row, headers=sb[1], timeout=3)
+            if r.status_code == 409 and "23505" not in r.text:  # not a taken slot: the call row is missing, so book without the link
+                r = httpx.post(f"{sb[0]}/bookings", json={**row, "call_id": None}, headers=sb[1], timeout=3)
+            if r.status_code >= 400 and r.status_code != 409:
+                logger.warning(f"supabase booking failed: {r.status_code} {r.text[:200]}")
+            return r.is_success
+        except Exception as e:
+            logger.warning(f"supabase booking failed: {e}")
+            return False
     try:
         with conn(path) as c:
             c.execute(
@@ -94,6 +128,22 @@ def book(tenant: str, day: str, slot: str, name: str, service: str, call_id: str
         return True
     except sqlite3.IntegrityError:
         return False
+
+
+def log_call(call_id: str, tenant: str, phone: bool, tail: str, started_at: float | None = None, **ended) -> None:
+    """Supabase call history: insert at call start, or PATCH the end fields (ended_at, seconds, outcome, languages, transcript). Failures are logged and ignored."""
+    sb = _sb()
+    if not sb:
+        return
+    try:
+        if ended:
+            r = httpx.patch(f"{sb[0]}/calls", params={"id": f"eq.{call_id}"}, json={"ended_at": datetime.now(timezone.utc).isoformat(), **ended}, headers=sb[1], timeout=3)
+        else:
+            row = {"id": call_id, "agent_slug": tenant, "channel": "phone" if phone else "browser", "caller_tail": tail, "started_at": datetime.fromtimestamp(started_at or time.time(), timezone.utc).isoformat()}
+            r = httpx.post(f"{sb[0]}/calls", json=row, headers=sb[1], timeout=3)
+        r.raise_for_status()
+    except Exception as e:
+        logger.warning(f"supabase call log not written: {e}")
 
 
 def recent_calls(limit: int = 50, path: str | None = None) -> list[dict]:

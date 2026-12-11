@@ -8,8 +8,8 @@ import type { TestCallProps } from "@/components/test-call-panel";
 
 type Call = Pick<TestCallProps, "state" | "seconds" | "transcript" | "booking" | "error" | "needsTap">;
 export const idleCall: Call = { state: "idle", seconds: 0, transcript: [] };
-const micBlocked = "Your browser blocked the microphone. Allow it in the address bar, then try again.";
-const cantStart = "We couldn't start the call. Check your internet and microphone, then try again.";
+// error codes; the panel shows them in the interface language
+const micBlocked = "mic", cantStart = "start";
 
 // The chip shows the script the line is written in; the bot replies in the caller's language and script.
 export function langOf(text: string): Lang {

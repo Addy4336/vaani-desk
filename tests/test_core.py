@@ -275,18 +275,23 @@ def test_hindi_and_english_read_backs_are_fixed_text_with_the_right_day_and_time
 def test_the_booking_is_read_back_and_confirmed_in_the_language_the_caller_used(tenants, db):
     gate = ConfirmGate()
     tools = BookingTools(tenants["dr_shah_dental"], "c1", gate, db)  # a Gujarati business
-    r = tools.propose("Aditya", "Root canal", "10:00", "2030-01-01", "en")
+    tools.lang = "en"
+    r = tools.propose("Aditya", "Root canal", "10:00", "2030-01-01", "gu")  # the LLM's argument is ignored
     assert r["say"].startswith("So Aditya, a booking for Root canal on January 1 at 10:00 AM")
     gate.note_user_turn()  # the caller says yes
     assert tools.confirm(r["token"])["say"] == "Done, Aditya: Root canal on January 1 at 10:00 AM is booked. Anything else I can help with?"
-    r = tools.propose("आदित्य", "Root canal", "11:00", "2030-01-01", "hi")
+    tools.lang = "hi"
+    r = tools.propose("आदित्य", "Root canal", "11:00", "2030-01-01", "gu")
     gate.note_user_turn()
     assert tools.confirm(r["token"])["say"].startswith("ठीक है")
-    r = tools.propose("આદિત્ય", "Root canal", "12:00", "2030-01-01", "fr")  # unknown: the business's own language
+    tools.lang = "gu"
+    r = tools.propose("આદિત્ય", "Root canal", "12:00", "2030-01-01", "fr")
     assert r["say"].startswith("તો આદિત્ય, રૂટ કેનાલ")
+    tools.lang = "hi"
     r = tools.propose("Aditya", "Root canal", "15:00", "2030-01-01", "hi")
     gate.note_user_turn()
-    assert tools.confirm(r["token"], "en")["say"].startswith("Done, Aditya: Root canal")  # the caller switched to English after the Hindi read-back
+    tools.lang = "en"  # the caller switched to English after the Hindi read-back
+    assert tools.confirm(r["token"], "hi")["say"].startswith("Done, Aditya: Root canal")
 
 
 def test_a_short_yes_in_another_language_does_not_switch_the_call(tenants, db):
@@ -297,10 +302,86 @@ def test_a_short_yes_in_another_language_does_not_switch_the_call(tenants, db):
     tools = BookingTools(tenants["dr_shah_dental"], "c2", gate, db)
     r = tools.propose("આદિત્ય", "Root canal", "10:00", "2030-01-01", "gu")
     gate.note_user_turn()
-    tools.last_heard = "yes that is correct"  # the LLM says en, but the caller only said yes
+    tools.hear("yes that is correct")  # the LLM says en, but the caller only said yes
     say = tools.confirm(r["token"], "en")["say"]
     assert say.startswith("બરાબર આદિત્ય, રૂટ કેનાલ") and "૧ જાન્યુઆરી" not in say and "પાક્કી" in say
+
+
+HI = "મેરા નામ આદિત્ય હૈ મુઝે અપોઇન્ટમેન્ટ ચાહિએ"  # Hindi words in Gujarati letters, as the STT writes them
+GU = "મારું નામ આદિત્ય છે મને અપોઇન્ટમેન્ટ જોઈએ છે"
+
+
+def test_the_call_language_moves_only_after_two_substantive_turns_in_another_language():
+    from app.lang import CallLanguage
+    c = CallLanguage("gu")
+    assert c.hear(HI) == "gu"  # one Hindi sentence: still Gujarati
+    assert c.hear("हाँ ठीक है") == "gu" and c.hear(HI) == "hi"  # an ack neither breaks nor extends: the second Hindi turn switches
+    assert c.hear("I want an appointment") == "hi" and c.hear(GU) == "hi"  # English once, then Gujarati: no streak of two
+    assert c.hear(GU) == "gu"
+    c = CallLanguage("gu")
+    assert c.hear(HI) == "gu" and c.hear(GU) == "gu" and c.hear(HI) == "gu"  # a turn in the call's language breaks the streak
+    assert c.hear("I want an appointment tomorrow") == "gu" and c.hear("please make it five") == "en"
+
+
+def test_propose_and_confirm_speak_the_call_language_not_the_llm_one(tenants, db):
+    gate = ConfirmGate()
+    tools = BookingTools(tenants["dr_shah_dental"], "c3", gate, db)
+    tools.hear("I want an appointment tomorrow")
+    assert tools.lang == "gu" and tools.propose("Aditya", "Root canal", "10:00", "2030-01-01", "en")["say"].startswith("તો ")
+    tools.hear("please book it for ten")
     r = tools.propose("Aditya", "Root canal", "11:00", "2030-01-01", "gu")
-    gate.note_user_turn()
-    tools.last_heard = "no, please change the time to five o'clock"  # a real English sentence does switch
-    assert tools.confirm(r["token"], "en")["say"].startswith("Done, Aditya")
+    assert r["say"].startswith("So Aditya")
+
+
+def _fake_httpx(monkeypatch, store, calls, status=201, text="", rows=()):
+    class R:
+        status_code = status
+        def __init__(self): self.text = text
+        is_success = status < 400
+        def raise_for_status(self): assert self.is_success
+        def json(self): return list(rows)
+    def post(url, **kw):
+        calls.append(("post", url, kw))
+        return R()
+    def get(url, **kw):
+        calls.append(("get", url, kw))
+        return R()
+    monkeypatch.setattr(store.httpx, "post", post)
+    monkeypatch.setattr(store.httpx, "get", get)
+    monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "k")
+
+
+def test_supabase_booking_insert_taken_slot_and_network_error(monkeypatch):
+    calls = []
+    _fake_httpx(monkeypatch, store, calls)
+    assert store.book("dr", "2030-01-01", "10:00", "A", "Root canal", "c1") is True
+    assert calls[0][1] == "https://x.supabase.co/rest/v1/bookings" and calls[0][2]["json"]["agent_slug"] == "dr" and calls[0][2]["timeout"] == 3
+    _fake_httpx(monkeypatch, store, calls, status=409, text='{"code":"23505"}')
+    assert store.book("dr", "2030-01-01", "10:00", "A", "Root canal", "c1") is False
+
+    def boom(*a, **k):
+        raise store.httpx.ConnectError("down")
+    monkeypatch.setattr(store.httpx, "post", boom)
+    assert store.book("dr", "2030-01-01", "10:00", "A", "Root canal", "c1") is False  # never claims success
+
+
+def test_supabase_free_slots_reads_taken_slots_and_fails_closed(monkeypatch):
+    calls = []
+    _fake_httpx(monkeypatch, store, calls, rows=[{"slot": "10:00"}])
+    assert store.free_slots(("10:00", "11:00"), "dr", "2030-01-01") == ["11:00"]
+    assert calls[0][2]["params"] == {"select": "slot", "agent_slug": "eq.dr", "day": "eq.2030-01-01"}
+    monkeypatch.setattr(store.httpx, "get", lambda *a, **k: (_ for _ in ()).throw(store.httpx.ConnectError("down")))
+    assert store.free_slots(("10:00", "11:00"), "dr", "2030-01-01") == []
+
+
+def test_supabase_call_log_inserts_then_patches_and_ignores_errors(monkeypatch):
+    calls = []
+    _fake_httpx(monkeypatch, store, calls)
+    monkeypatch.setattr(store.httpx, "patch", lambda url, **kw: calls.append(("patch", url, kw)) or calls and type("R", (), {"raise_for_status": lambda s: None})())
+    store.log_call("web-1", "dr", False, "web")
+    store.log_call("web-1", "dr", False, "web", None, seconds=5.0, outcome="booked", languages={"gu": 2}, transcript=[{"role": "agent", "text": "hi"}])
+    assert calls[0][2]["json"]["channel"] == "browser" and calls[0][2]["json"]["id"] == "web-1"
+    assert calls[1][0] == "patch" and calls[1][2]["json"]["transcript"] == [{"role": "agent", "text": "hi"}] and "ended_at" in calls[1][2]["json"]
+    monkeypatch.setattr(store.httpx, "post", lambda *a, **k: (_ for _ in ()).throw(store.httpx.ConnectError("down")))
+    store.log_call("web-2", "dr", True, "1234")  # must not raise
