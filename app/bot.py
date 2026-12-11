@@ -10,7 +10,7 @@ from fastapi import WebSocket
 from loguru import logger
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
-from pipecat.frames.frames import EndFrame, TTSSpeakFrame
+from pipecat.frames.frames import EndFrame, FunctionCallResultProperties, TTSSpeakFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.processors.frameworks.rtvi import RTVIServerMessageFrame
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
@@ -48,6 +48,17 @@ def plivo_transport(websocket: WebSocket, stream_id: str, call_id: str) -> FastA
     )
 
 
+async def deliver(params, result: dict) -> None:
+    """Return a tool result. When it carries the exact words to say, speak them straight to TTS and skip the second LLM request
+    (TTSSpeakFrame also lands in the context as the assistant turn and in on_assistant_turn_stopped); otherwise let the LLM answer."""
+    say = result.get("say") if result.get("ok") else None
+    if not say:
+        await params.result_callback(result)
+        return
+    await params.result_callback(result, properties=FunctionCallResultProperties(run_llm=False))
+    await params.llm.push_frame(TTSSpeakFrame(say))
+
+
 async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, caller_tail: str, sample_rate: int = SAMPLE_RATE, phone: bool = False) -> None:
     store.start_call(call_id, tenant.id, caller_hash, caller_tail)
     await asyncio.to_thread(store.log_call, call_id, tenant.id, phone, caller_tail)
@@ -65,7 +76,7 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
 
     async def propose_booking(params):
         a = params.arguments
-        await params.result_callback(await asyncio.to_thread(tools.propose, a.get("name") or "", a.get("service") or "", a.get("slot") or "", a.get("date"), a.get("language")))
+        await deliver(params, await asyncio.to_thread(tools.propose, a.get("name") or "", a.get("service") or "", a.get("slot") or "", a.get("date"), a.get("language")))
 
     async def confirm_booking(params):
         result = await asyncio.to_thread(tools.confirm, params.arguments.get("token") or "", params.arguments.get("language"))
@@ -73,7 +84,7 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
         if result.get("ok"):  # the browser test panel shows it as a posted slip; phone calls ignore it
             b = result["booked"]
             await params.llm.push_frame(RTVIServerMessageFrame(data={"type": "booking", "booking": {"name": b["name"], "service": b["service"], "when": f"{b['day']} {b['slot']}"}}))
-        await params.result_callback(result)
+        await deliver(params, result)
 
     llm.register_function("get_free_slots", get_free_slots)
     llm.register_function("propose_booking", propose_booking)

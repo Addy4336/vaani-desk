@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Anek_Latin, Mukta, Mukta_Vaani } from "next/font/google";
+import Script from "next/script";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
@@ -18,7 +19,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" suppressHydrationWarning className={`${anek.variable} ${muktaVaani.variable} ${mukta.variable} h-full antialiased`}>
       <head>
         {/* interface language chosen in lib/i18n.ts, applied before paint */}
-        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("vd-ui-lang")==="gu")document.documentElement.lang="gu"}catch(e){}` }} />
+        <Script id="ui-lang" strategy="beforeInteractive">{`try{if(localStorage.getItem("vd-ui-lang")==="gu")document.documentElement.lang="gu"}catch(e){}`}</Script>
       </head>
       <body className="min-h-full flex flex-col">
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem>

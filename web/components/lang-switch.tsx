@@ -14,7 +14,7 @@ export function LangSwitch({ className = "" }: { className?: string }) {
           lang={l}
           aria-pressed={lang === l}
           onClick={() => setUiLang(l)}
-          className={`min-h-8 px-2.5 outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-current ${lang === l ? "bg-black/25" : "hover:bg-black/10"}`}
+          className={`min-h-10 px-2.5 sm:min-h-8 outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-current ${lang === l ? "bg-black/25" : "hover:bg-black/10"}`}
         >
           {label}
         </button>

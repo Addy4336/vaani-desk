@@ -24,7 +24,6 @@ const en = {
   toDark: "Switch to dark theme",
   openMenu: "Open menu",
   menu: "Menu",
-  dayRegister: "Day register",
   uiLang: "Language",
   // shared
   gu: "Gujarati",
@@ -68,7 +67,7 @@ const en = {
   step1: "Business",
   step2: "Services & hours",
   step3: "Greeting",
-  step4: "Go live",
+  step4: "Test it",
   notFound: "Agent not found",
   notFoundBody: "There is no agent called “{slug}” in this browser.",
   notFoundHint: "It may have been made in another browser, or the link has a typo.",
@@ -218,6 +217,13 @@ const en = {
   wantOne: "Want one for your business?",
   buildOwnAgent: "Build your own agent",
   withYours: "with your services, hours and greeting.",
+  hearTitle: "Hear how a call goes",
+  hearSub: "A real booking with the demo clinic, no microphone needed. The caller switches language; the agent keeps up.",
+  sampleName: "Aditya",
+  sampleSvc: "Check-up and cleaning",
+  sampleWhen: "Tomorrow · 5:00 pm",
+  nudge: "This greeting has the name in English letters, so the voice may say it oddly.",
+  nudgeBtn: "Add the name in {lang} letters",
 };
 
 export type Key = keyof typeof en;
@@ -238,7 +244,6 @@ const gu: Record<Key, string> = {
   toDark: "ડાર્ક થીમ કરો",
   openMenu: "મેનુ ખોલો",
   menu: "મેનુ",
-  dayRegister: "રોજમેળ",
   uiLang: "ભાષા",
   gu: "ગુજરાતી",
   hi: "હિન્દી",
@@ -278,7 +283,7 @@ const gu: Record<Key, string> = {
   step1: "બિઝનેસ",
   step2: "સર્વિસ અને સમય",
   step3: "સ્વાગત લાઇન",
-  step4: "ચાલુ કરો",
+  step4: "ટેસ્ટ કરો",
   notFound: "એજન્ટ મળ્યો નહીં",
   notFoundBody: "આ બ્રાઉઝરમાં “{slug}” નામનો કોઈ એજન્ટ નથી.",
   notFoundHint: "કદાચ બીજા બ્રાઉઝરમાં બનાવ્યો હોય, અથવા લિંકમાં ભૂલ હોય.",
@@ -423,6 +428,13 @@ const gu: Record<Key, string> = {
   wantOne: "તમારા બિઝનેસ માટે જોઈએ છે?",
   buildOwnAgent: "તમારો પોતાનો એજન્ટ બનાવો",
   withYours: "તમારી સર્વિસ, સમય અને સ્વાગત લાઇન સાથે.",
+  hearTitle: "કૉલ કેવો થાય છે તે જુઓ",
+  hearSub: "ડેમો ક્લિનિક સાથેનું સાચું બુકિંગ, માઇકની જરૂર નથી. ગ્રાહક ભાષા બદલે છે; એજન્ટ સાથે ચાલે છે.",
+  sampleName: "આદિત્ય",
+  sampleSvc: "ચેકઅપ અને ક્લીનિંગ",
+  sampleWhen: "કાલે · સાંજે 5:00",
+  nudge: "આ સ્વાગત લાઇનમાં નામ અંગ્રેજી અક્ષરોમાં છે, એટલે અવાજ એને અજુગતું બોલી શકે.",
+  nudgeBtn: "{lang} અક્ષરોમાં નામ ઉમેરો",
 };
 
 const dict = { en, gu };

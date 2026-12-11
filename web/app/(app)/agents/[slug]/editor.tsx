@@ -173,8 +173,8 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
   return (
     <>
       <PageHeader title={t("setupTitle", { kind: agent.kind.toLowerCase().split(" ").pop() ?? "" })}>
-        <span className="text-xs text-muted-foreground" role="status">
-          {saved === "saving" ? t("saving") : saved === "error" ? t("notSaved") : saved === "saved" && <><CheckIcon className="inline size-3.5 text-posted" aria-hidden /> {t("saved")}</>}
+        <span role="status" className={saved === "idle" ? "sr-only" : `inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[13px] font-semibold ${saved === "error" ? "border-destructive text-destructive" : saved === "saved" ? "border-posted text-posted" : "text-muted-foreground"}`}>
+          {saved === "saving" ? t("saving") : saved === "error" ? t("notSaved") : saved === "saved" && <><CheckIcon className="size-3.5" aria-hidden /> {t("saved")}</>}
         </span>
       </PageHeader>
       <div className="lg:grid lg:min-h-[calc(100dvh-80px)] lg:grid-cols-[1fr_minmax(360px,440px)]">
@@ -188,7 +188,7 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
                   type="button"
                   onClick={() => setStep(n)}
                   aria-current={now ? "step" : undefined}
-                  className={`px-3 py-2 text-left text-[13px] font-semibold focus-visible:outline-offset-[-2px] sm:whitespace-nowrap sm:px-3.5 ${now ? "bg-turmeric text-turmeric-ink" : done ? "bg-background text-posted hover:bg-muted" : "bg-background text-muted-foreground hover:bg-muted"}`}
+                  className={`min-h-10 px-3 py-2 text-left text-[13px] font-semibold focus-visible:outline-offset-[-2px] sm:whitespace-nowrap sm:px-3.5 ${now ? "bg-turmeric text-turmeric-ink" : done ? "bg-background text-posted hover:bg-muted" : "bg-background text-muted-foreground hover:bg-muted"}`}
                 >
                   {done ? <CheckIcon className="mr-1 inline size-3.5" aria-label={t("done")} /> : `${n} · `}{t(s)}
                 </button>
@@ -260,12 +260,12 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
                       {agent.slots.map((slot) => (
                         <li key={slot} className="flex items-center gap-1 rounded-sm border bg-background py-0.5 pl-2 pr-0.5 font-heading text-sm font-semibold">
                           {slot}
-                          <Button variant="ghost" size="icon-xs" aria-label={t("remove", { x: slot })} onClick={() => set({ slots: agent.slots.filter((x) => x !== slot) })}><XIcon /></Button>
+                          <Button variant="ghost" size="icon-xs" className="max-sm:size-10" aria-label={t("remove", { x: slot })} onClick={() => set({ slots: agent.slots.filter((x) => x !== slot) })}><XIcon /></Button>
                         </li>
                       ))}
                       <li className="flex items-center gap-1">
-                        <Input aria-label={t("newSlot")} type="time" value={newSlot} onChange={(e) => setNewSlot(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addSlot()} className="h-7 w-28" />
-                        <Button variant="outline" size="sm" onClick={addSlot}>{t("add")}</Button>
+                        <Input aria-label={t("newSlot")} type="time" value={newSlot} onChange={(e) => setNewSlot(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addSlot()} className="h-7 w-28 max-sm:h-10" />
+                        <Button variant="outline" size="sm" className="max-sm:h-10" onClick={addSlot}>{t("add")}</Button>
                       </li>
                     </ul>
                   </div>
@@ -296,13 +296,19 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
                   <Field key={l} id={`greet-${l}`} label={`${t(l)}${l === agent.default_language ? t("firstLangNote") : ""}`}>
                     <Textarea id={`greet-${l}`} lang={l} rows={2} className="text-base leading-relaxed" value={agent.greeting[l] ?? ""} onChange={(e) => set({ greeting: { ...agent.greeting, [l]: e.target.value } })} />
                     <div className="flex items-center gap-2">
-                      <Button variant="outline" size="sm" disabled={!agent.greeting[l]?.trim()} aria-busy={preview?.lang === l && preview.status === "loading"} onClick={() => void hear(l)}>
+                      <Button variant="outline" size="sm" className="max-sm:h-10" disabled={!agent.greeting[l]?.trim()} aria-busy={preview?.lang === l && preview.status === "loading"} onClick={() => void hear(l)}>
                         {preview?.lang === l && preview.status === "playing" ? <><SquareIcon /> {t("stop")}</>
                           : preview?.lang === l && preview.status === "loading" ? <><span aria-hidden className="size-3.5 animate-spin rounded-full border-2 border-current/30 border-t-current" /> {t("loading")}</>
                           : <><Volume2Icon /> {t("hear")}</>}
                       </Button>
                       {preview?.lang === l && preview.status === "error" && <span role="status" className="text-xs text-muted-foreground">{t("previewErr")}</span>}
                     </div>
+                    {l !== "en" && !(l === "gu" ? agent.name_gu : agent.name_hi)?.trim() && /[A-Za-z]/.test(agent.name) && agent.name.trim() && agent.greeting[l]?.includes(agent.name.trim()) && (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sm border-l-4 border-turmeric bg-muted px-3 py-2 text-sm">
+                        <span>{t("nudge")}</span>
+                        <Button variant="link" className="h-10 p-0 text-foreground underline sm:h-auto" onClick={() => { setStep(1); setTimeout(() => document.getElementById(`name-${l}`)?.focus()); }}>{t("nudgeBtn", { lang: t(l) })}</Button>
+                      </div>
+                    )}
                   </Field>
                 ))}
               </div>

@@ -27,7 +27,7 @@ function Rail({ agent, onNavigate }: { agent: AgentConfig | null | undefined; on
     // Phone number and Settings stay routable but are hidden until they work
   ];
   return (
-    <div className="flex h-full flex-col py-7 text-rail-foreground">
+    <div className="flex h-full flex-col pb-16 pt-7 text-rail-foreground">
       <div className="px-6 pb-7">
         <Link href="/" className="font-heading text-[26px] font-extrabold leading-none [font-stretch:80%]" onClick={onNavigate}>
           VaaniDesk
@@ -118,6 +118,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b-4 border-turmeric bg-rail px-4 text-rail-foreground md:hidden">
         <Link href="/" className="font-heading text-[22px] font-extrabold [font-stretch:80%]">VaaniDesk</Link>
+        <div className="flex items-center gap-2">
+        <LangSwitch />
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger asChild>
             <Button variant="ghost" size="icon" aria-label={t("openMenu")} className="text-rail-foreground hover:bg-black/15 hover:text-rail-foreground">
@@ -129,6 +131,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Rail agent={agent} onNavigate={() => setOpen(false)} />
           </SheetContent>
         </Sheet>
+        </div>
       </header>
       <main className="min-w-0">{children}</main>
     </div>
@@ -136,19 +139,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 function DateLine() {
-  const { t, lang } = useT();
+  const { lang } = useT();
   const date = new Intl.DateTimeFormat(locale[lang], { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date());
-  return <p className="label-caps text-primary" suppressHydrationWarning>{date} · {t("dayRegister")}</p>;
+  return <p className="label-caps text-primary" suppressHydrationWarning>{date}</p>;
 }
 
 export function PageHeader({ title, children }: { title: string; children?: React.ReactNode }) {
-  const { t } = useT();
   return (
     <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b px-5 pb-4 pt-6 md:px-10">
       <h1 className="text-[28px] font-bold leading-none md:text-[34px]">{title}</h1>
       <div className="flex items-center gap-4">
         {children}
-        <Suspense fallback={<p className="label-caps text-primary">{t("dayRegister")}</p>}><DateLine /></Suspense>
+        <Suspense fallback={null}><DateLine /></Suspense>
       </div>
     </header>
   );

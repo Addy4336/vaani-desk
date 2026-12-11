@@ -34,7 +34,7 @@ export function TestCallPanel({ state, seconds, transcript, booking, error, need
   return (
     <section aria-labelledby="test-call-title" className="flex h-full min-h-0 flex-col gap-3.5">
       <div>
-        <h2 id="test-call-title" className="text-[22px] font-bold leading-tight">{t("talk")}</h2>
+        <h2 id="test-call-title" className="text-[22px] font-bold leading-tight">{t("navTest")}</h2>
         <p className="text-[13px] text-muted-foreground">{t("callSub")}</p>
       </div>
 

@@ -21,7 +21,7 @@ GU_STYLE = (
     "'છો' goes only with તમે/આપ doing something. Model sentences, reuse their shape: "
     "આપનું નામ શું છે? / કયા સર્વિસ માટે તમને અપોઇન્ટમેન્ટ જોઈએ છે? / તમને કયા દિવસે અને કેટલા વાગ્યે ફાવશે? / "
     "તો આદિત્યભાઈ, ચેકઅપ માટે કાલે સાંજે પાંચ વાગ્યે અપોઇન્ટમેન્ટ રાખું? હા કહેશો તો પાક્કું કરી દઉં. / "
-    "બરાબર, તમારી અપોઇન્ટમેન્ટ પાક્કી થઈ ગઈ છે. બીજું કંઈ મદદ કરી શકું? / આભાર, નમસ્તે.\n"
+    "બરાબર, તમારી અપોઇન્ટમેન્ટ પાક્કી થઈ ગઈ છે. બીજું કંઈ મદદ કરી શકું? / આભાર, આપનો દિવસ શુભ રહે.\n"
 )
 
 
@@ -146,7 +146,8 @@ def build_system_prompt(t: Tenant, now: datetime | None = None) -> str:
         f"You are the phone receptionist of {t.name}, a {t.kind}{f" in {t.address}" if t.address else ""}. "
         "You speak on a phone call, so keep every reply to one or two short sentences with no lists, markdown, or emojis. "
         "Ask for one missing detail at a time, never ask the same question twice in one reply, and do not say goodbye "
-        "unless the caller ends the call.\n"
+        "unless the caller ends the call. When the call ends, close in one short warm sentence in the call's language: "
+        "gu 'આભાર, આપનો દિવસ શુભ રહે.', hi 'धन्यवाद, आपका दिन शुभ हो।', en 'Thank you, have a good day.' Never a bare thank-you or namaste.\n"
         "LANGUAGE: callers mix Gujarati, Hindi and English, and may switch at any moment. The speech-to-text always writes "
         f"in {LANG_NAMES[t.default_language]} letters, so Hindi words can arrive in {LANG_NAMES[t.default_language]} letters and English words can arrive as "
         "transliterated or Latin text: judge the language by the words, never by the script. "

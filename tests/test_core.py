@@ -385,3 +385,30 @@ def test_supabase_call_log_inserts_then_patches_and_ignores_errors(monkeypatch):
     assert calls[1][0] == "patch" and calls[1][2]["json"]["transcript"] == [{"role": "agent", "text": "hi"}] and "ended_at" in calls[1][2]["json"]
     monkeypatch.setattr(store.httpx, "post", lambda *a, **k: (_ for _ in ()).throw(store.httpx.ConnectError("down")))
     store.log_call("web-2", "dr", True, "1234")  # must not raise
+
+
+def test_tool_result_with_say_is_spoken_directly_without_a_second_llm_run():
+    import asyncio
+    from types import SimpleNamespace
+    from pipecat.frames.frames import TTSSpeakFrame
+    from app.bot import deliver
+
+    def run(result):
+        calls, pushed = [], []
+
+        async def cb(r, *, properties=None):
+            calls.append((r, properties))
+
+        async def push(f):
+            pushed.append(f)
+
+        loop = asyncio.new_event_loop()  # not asyncio.run: it unsets the main-thread loop later tests rely on
+        loop.run_until_complete(deliver(SimpleNamespace(result_callback=cb, llm=SimpleNamespace(push_frame=push)), result))
+        loop.close()
+        return calls, pushed
+
+    calls, pushed = run({"ok": True, "say": "hello"})
+    assert calls[0][1].run_llm is False
+    assert [f.text for f in pushed if isinstance(f, TTSSpeakFrame)] == ["hello"]
+    calls, pushed = run({"ok": False, "error": "slot_not_free"})
+    assert calls[0][1] is None and not pushed
