@@ -34,12 +34,21 @@ export async function getCall(id: string): Promise<Call | null> {
   return data as Call | null;
 }
 
+// Upcoming and past are fetched separately so a long history can never push upcoming bookings out of the limit.
+// Rows come back sorted by day, slot (past first), which the bookings page relies on.
 export async function listBookings(agent?: string | null): Promise<Booking[]> {
-  let q = supabase.from("bookings").select("id, agent_slug, call_id, name, service, day, slot, created_at").order("day").order("slot").limit(200);
-  if (agent) q = q.eq("agent_slug", agent);
-  const { data, error } = await q;
-  if (error) throw error;
-  return data as Booking[];
+  const today = istDay(new Date());
+  const cols = "id, agent_slug, call_id, name, service, day, slot, created_at";
+  const part = (past: boolean, limit: number) => {
+    let q = supabase.from("bookings").select(cols);
+    if (agent) q = q.eq("agent_slug", agent);
+    q = past ? q.lt("day", today).order("day", { ascending: false }).order("slot", { ascending: false }) : q.gte("day", today).order("day").order("slot");
+    return q.limit(limit);
+  };
+  const [up, old] = await Promise.all([part(false, 200), part(true, 100)]);
+  if (up.error) throw up.error;
+  if (old.error) throw old.error;
+  return [...(old.data as Booking[]).reverse(), ...(up.data as Booking[])];
 }
 
 const IST = "Asia/Kolkata";

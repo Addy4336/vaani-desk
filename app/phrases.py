@@ -20,6 +20,14 @@ def _part(h: int) -> int:
     return 0 if h < 12 else 1 if h < 16 else 2 if h < 20 else 3  # morning, afternoon, evening, night
 
 
+def _clock(h: int, m: int, lang: str) -> str:
+    """Spoken time without the particle: on the hour, quarter and half hour in the usual words; any other minute as 'N minutes past'."""
+    cur, nxt = _HOUR[lang][h % 12], _HOUR[lang][(h + 1) % 12]
+    if lang == "hi":
+        return {0: f"{cur} बजे", 15: f"सवा {cur} बजे", 45: f"पौने {nxt} बजे", 30: f"{ {1: 'डेढ़', 2: 'ढाई'}.get(h % 12) or 'साढ़े ' + cur } बजे"}.get(m, f"{cur} बजकर {m} मिनट")
+    return {0: f"{cur} વાગ્યે", 15: f"સવા {cur} વાગ્યે", 45: f"પોણા {nxt} વાગ્યે", 30: f"{ {1: 'દોઢ', 2: 'અઢી'}.get(h % 12) or 'સાડા ' + cur } વાગ્યે"}.get(m, f"{cur} વાગીને {m} મિનિટે")
+
+
 def _when(day: str, slot: str, today: str, lang: str = "gu") -> str:
     d = date.fromisoformat(day)
     delta = (d - date.fromisoformat(today)).days
@@ -30,12 +38,10 @@ def _when(day: str, slot: str, today: str, lang: str = "gu") -> str:
     if lang == "hi":
         when = "आज" if delta == 0 else "कल" if delta == 1 else f"{d.day} {_MONTH['hi'][d.month]} को"
         part = ("सुबह", "दोपहर", "शाम", "रात")[_part(h)]
-        clock = f"साढ़े {_HOUR['hi'][h % 12]}" if m == 30 else _HOUR["hi"][h % 12]  # shortcut: slots are on the hour or half hour
-        return f"{when} {part} {clock} बजे"
+        return f"{when} {part} {_clock(h, m, 'hi')}"
     when = "આજે" if delta == 0 else "કાલે" if delta == 1 else f"{d.day} {_MONTH['gu'][d.month]}ના રોજ"
     part = ("સવારે", "બપોરે", "સાંજે", "રાત્રે")[_part(h)]
-    clock = f"સાડા {_HOUR['gu'][h % 12]}" if m == 30 else _HOUR["gu"][h % 12]  # shortcut: slots are on the hour or half hour
-    return f"{when} {part} {clock} વાગ્યે"
+    return f"{when} {part} {_clock(h, m, 'gu')}"
 
 
 def read_back(name: str, service: str, day: str, slot: str, today: str, lang: str = "gu") -> str:

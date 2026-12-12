@@ -412,3 +412,12 @@ def test_tool_result_with_say_is_spoken_directly_without_a_second_llm_run():
     assert [f.text for f in pushed if isinstance(f, TTSSpeakFrame)] == ["hello"]
     calls, pushed = run({"ok": False, "error": "slot_not_free"})
     assert calls[0][1] is None and not pushed
+
+
+def test_readback_keeps_minutes():
+    from app import phrases
+    # Codex: a 17:15 slot was read back as five o'clock; every minute must be said
+    rb = lambda slot, lang: phrases.read_back("a", "b", "2026-12-15", slot, "2026-12-10", lang)
+    assert "સવા પાંચ" in rb("17:15", "gu") and "सवा पाँच" in rb("17:15", "hi")
+    assert "પોણા છ" in rb("17:45", "gu") and "पौने छह" in rb("17:45", "hi")
+    assert "20 મિનિટે" in rb("17:20", "gu") and "20 मिनट" in rb("17:20", "hi")
