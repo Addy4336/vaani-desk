@@ -12,6 +12,9 @@ import { supabase } from "@/lib/supabase";
 import { LangSwitch } from "@/components/lang-switch";
 import { useT, type Key } from "@/lib/i18n";
 
+// must equal Supabase Auth > Email > "Email OTP length"
+const CODE_LEN = 8;
+
 export default function LoginPage() {
   return <Suspense><LoginForm /></Suspense>;
 }
@@ -79,13 +82,13 @@ function LoginForm() {
             <div className="mt-3 space-y-4">
               <h2 className="text-[30px] font-bold leading-tight">{t("checkEmail")}</h2>
               <p className="text-muted-foreground">{t("sentTo").split("{email}")[0]}<span className="font-semibold text-foreground">{email}</span>{t("sentTo").split("{email}")[1]}</p>
-              <InputOTP maxLength={6} value={code} onChange={setCode} onComplete={verify} disabled={busy} autoFocus aria-label={t("codeAria")}>
+              <InputOTP maxLength={CODE_LEN} value={code} onChange={setCode} onComplete={verify} disabled={busy} autoFocus aria-label={t("codeAria")}>
                 <InputOTPGroup>
-                  {Array.from({ length: 6 }, (_, i) => <InputOTPSlot key={i} index={i} className="h-12 w-11 text-lg" />)}
+                  {Array.from({ length: CODE_LEN }, (_, i) => <InputOTPSlot key={i} index={i} className="h-12 w-9 text-lg sm:w-11" />)}
                 </InputOTPGroup>
               </InputOTP>
               <div className="flex gap-3">
-                <Button onClick={() => verify(code)} disabled={busy || code.length !== 6} className="h-11 flex-1 text-base">{busy ? t("checking") : t("signIn")}</Button>
+                <Button onClick={() => verify(code)} disabled={busy || code.length !== CODE_LEN} className="h-11 flex-1 text-base">{busy ? t("checking") : t("signIn")}</Button>
                 <Button variant="outline" className="h-11" onClick={() => { setSent(false); setCode(""); }}>{t("changeEmail")}</Button>
               </div>
             </div>
