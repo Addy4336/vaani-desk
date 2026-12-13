@@ -169,10 +169,12 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
                 active_sessions -= 1
 
         started = False
+        opened = None
 
         async def on_connection(connection: SmallWebRTCConnection):
-            nonlocal started
+            nonlocal started, opened
             started = True
+            opened = connection
             background_tasks.add_task(session, connection)
 
         active_sessions += 1  # taken before the await, so parallel offers cannot all pass the check
@@ -180,6 +182,11 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
             return await handler.handle_web_request(request=offer_req, webrtc_connection_callback=on_connection)
         except BaseException:
             started = False  # the session task only runs with a response, so a failed offer never starts it even after the callback
+            if opened:  # Pipecat's handler neither closes nor tracks a connection whose offer failed, so its peer connection would stay open
+                try:
+                    await opened.disconnect()
+                except Exception:
+                    logger.exception("failed offer: could not close its peer connection")
             raise
         finally:
             if not started:  # failed: nothing new to hold

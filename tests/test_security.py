@@ -173,13 +173,19 @@ def _fake_handler_app(web, monkeypatch, fail: bool):
     """The bench with Pipecat's handler swapped for a fake: one live pc_id, and new offers that run the callback then fail or answer."""
     from app import webrtc
 
+    conns = []
+
+    class Conn:
+        async def disconnect(self):
+            conns.append(self)
+
     class Handler:
         def __init__(self):
             self._pcs_map = {"live": object()}
 
         async def handle_web_request(self, request, webrtc_connection_callback):
             if request.pc_id not in self._pcs_map:
-                await webrtc_connection_callback(object())
+                await webrtc_connection_callback(Conn())
                 if fail:
                     raise RuntimeError("SmallWebRTC connection produced no SDP answer")
             return {"sdp": "x", "type": "answer", "pc_id": request.pc_id or "new"}
@@ -189,7 +195,9 @@ def _fake_handler_app(web, monkeypatch, fail: bool):
     import app.main as main
 
     importlib.reload(main)
-    return TestClient(main.app, raise_server_exceptions=False)
+    c = TestClient(main.app, raise_server_exceptions=False)
+    c.conns = conns  # connections the app closed
+    return c
 
 
 def test_renegotiation_of_a_live_session_skips_limits_guard_and_cap(web, monkeypatch):
@@ -211,3 +219,15 @@ def test_failed_offer_after_the_callback_gives_the_slot_back(web, monkeypatch):
     before = webrtc.active_sessions
     codes = [c.post("/api/offer", json={"sdp": "s", "type": "offer"}).status_code for _ in range(4)]
     assert codes == [500] * 4 and webrtc.active_sessions == before  # 4 failures past a cap of 3: none refused as busy
+
+
+def test_failed_offer_closes_the_peer_connection_it_opened(web, monkeypatch):
+    c = _fake_handler_app(web, monkeypatch, fail=True)
+    assert c.post("/api/offer", json={"sdp": "s", "type": "offer"}).status_code == 500
+    assert len(c.conns) == 1  # Pipecat's handler leaves it open (not in _pcs_map, no session), so the endpoint must close it
+
+
+def test_good_offer_leaves_its_connection_open_for_the_session(web, monkeypatch):
+    c = _fake_handler_app(web, monkeypatch, fail=False)
+    assert c.post("/api/offer", json={"sdp": "s", "type": "offer"}).status_code == 200
+    assert c.conns == []
