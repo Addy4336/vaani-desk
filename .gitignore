@@ -13,3 +13,4 @@ research_notes/
 reports/
 graphify-out/cache/
 .claude/settings.local.json
+.claude/worktrees/

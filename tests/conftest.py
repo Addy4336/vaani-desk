@@ -12,5 +12,7 @@ def _no_provider_env_from_dotenv(monkeypatch):
     monkeypatch.setenv("VOICE_PROVIDERS", "sarvam")
     for name in ("STT_PROVIDER", "TTS_PROVIDER", "LLM_PROVIDER", "PHONE_TTS", "KOYAL_VOICE_ID", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"):
         monkeypatch.setenv(name, "")
+    for name, default in (("TRUST_PROXY", ""), ("OFFER_LIMIT_PER_HOUR", "6"), ("SAY_LIMIT_PER_HOUR", "60"), ("MAX_WEB_SESSIONS", "3")):
+        monkeypatch.setenv(name, default)  # the developer's local limits must not change what the tests assert
     monkeypatch.setenv("ENABLE_WEBRTC", "0")
     monkeypatch.setenv("WARM_ON_START", "0")
