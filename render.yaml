@@ -20,3 +20,4 @@ services:
       - {key: MAX_CALL_SECONDS, value: "150"}
       - {key: MAX_CALLS_PER_CALLER_PER_DAY, value: "3"}
       - {key: DAILY_MINUTES_CAP, value: "40"}
+      - {key: DAILY_WEB_MINUTES_CAP, value: "20"}
