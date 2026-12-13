@@ -421,3 +421,12 @@ def test_readback_keeps_minutes():
     assert "સવા પાંચ" in rb("17:15", "gu") and "सवा पाँच" in rb("17:15", "hi")
     assert "પોણા છ" in rb("17:45", "gu") and "पौने छह" in rb("17:45", "hi")
     assert "20 મિનિટે" in rb("17:20", "gu") and "20 मिनट" in rb("17:20", "hi")
+
+
+def test_gujarati_pronoun_is_not_hindi_evidence():
+    # Codex: "હું" ("I") is ordinary Gujarati; two such turns must not switch the call to Hindi
+    from app.lang import CallLanguage, turn_language
+    assert turn_language("હું ચેકઅપ માટે આવીશ") == "gu"
+    cl = CallLanguage("gu")
+    cl.hear("હું ચેકઅપ માટે આવીશ"); cl.hear("હું દસ વાગ્યે આવીશ")
+    assert cl.current == "gu"

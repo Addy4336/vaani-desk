@@ -45,7 +45,7 @@ def is_ack(text: str) -> bool:
 
 # Hindi spoken to a Gujarati-default call arrives in Gujarati letters (the STT writes everything in the agent's script), so it is told
 # apart by its words. shortcut: a small marker list, not a classifier; English said in Gujarati letters is not detected, extend if calls show it.
-_HI_IN_GU = {"હૈ", "હૈં", "મેરા", "મેરી", "મેરે", "મુઝે", "મુજે", "ચાહિએ", "ચાહિયે", "નહીં", "નહી", "કરના", "કીજિએ", "ક્યા", "કૌન", "હું", "થા", "હમ", "તુમ", "મૈં", "મૈ", "કલ", "આપકા", "આપકી", "અભી", "બહુત", "લેકિન", "ઔર"}
+_HI_IN_GU = {"હૈ", "હૈં", "મેરા", "મેરી", "મેરે", "મુઝે", "મુજે", "ચાહિએ", "ચાહિયે", "નહીં", "નહી", "કરના", "કીજિએ", "ક્યા", "કૌન", "થા", "હમ", "તુમ", "મૈં", "મૈ", "કલ", "આપકા", "આપકી", "અભી", "બહુત", "લેકિન", "ઔર"}
 _GU_WORDS = {"છે", "છું", "છો", "મારું", "મારો", "મારી", "મને", "જોઈએ", "તમે", "શું", "નથી", "કાલે", "હતું", "તમારું", "અને", "પણ", "ના", "કેમ", "ક્યારે", "કયા", "કેટલા"}
 
 
