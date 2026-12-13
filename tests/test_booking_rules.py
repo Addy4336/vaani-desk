@@ -123,3 +123,57 @@ def test_confirm_refuses_a_slot_that_passed_while_the_caller_was_deciding(tenant
     out = tools.confirm(r["token"])
     assert out["ok"] is False and out["error"] == "slot_passed" and word in out["next"]
     assert "17:00" in store.free_slots(tenant.slots, tenant.id, "2026-12-13", db)  # nothing was booked
+
+
+def _drive_bot(monkeypatch, tenant, tmp_path, body, worker=None):
+    """run_bot with the pipeline faked out; `body` is the fake runner's run(). Returns after run_bot ends."""
+    monkeypatch.setattr(store, "DB_PATH", str(tmp_path / "t.db"))
+    transport = _Events()
+    transport.input = transport.output = lambda: None
+    llm = SimpleNamespace(register_function=lambda *a: None, push_frame=lambda f: asyncio.sleep(0))
+    for name, fake in {"build_llm": lambda p: llm, "build_stt": lambda t: None, "build_tts": lambda *a: None, "SileroVADAnalyzer": lambda: None,
+                       "LLMUserAggregatorParams": lambda **k: None, "LLMContextAggregatorPair": lambda *a, **k: (_Events(), _Events()),
+                       "Pipeline": lambda p: None, "PipelineWorker": lambda *a, **k: worker}.items():
+        monkeypatch.setattr(bot, name, fake)
+
+    class Runner:
+        def __init__(self, **k): pass
+        async def add_workers(self, w): pass
+        async def run(self):
+            await body()
+
+    monkeypatch.setattr(bot, "WorkerRunner", Runner)
+    loop = asyncio.new_event_loop()
+    loop.run_until_complete(bot.run_bot(transport, "c1", tenant, "h", "web"))
+    loop.close()
+
+
+def test_a_pipeline_stuck_after_the_end_frame_is_cancelled_after_the_grace(monkeypatch, tenant, tmp_path):
+    monkeypatch.setattr(bot, "MAX_CALL_SECONDS", 0.05)
+    monkeypatch.setattr(bot, "END_GRACE_SECONDS", 0.1)
+    events = []
+
+    class Worker:
+        async def queue_frames(self, frames):
+            events.append(("queued", type(frames[0]).__name__))
+
+        async def cancel(self):
+            events.append(("cancel", None))
+
+    async def stuck():  # a hung LLM or TTS request: the EndFrame never lets the runner finish
+        await asyncio.sleep(0.5)
+
+    _drive_bot(monkeypatch, tenant, tmp_path, stuck, Worker())
+    assert events == [("queued", "EndFrame"), ("cancel", None)]
+
+
+def test_the_call_is_still_logged_when_saving_its_end_raises(monkeypatch, tenant, tmp_path):
+    logged = []
+    monkeypatch.setattr(store, "log_call", lambda *a, **k: logged.append(k))
+    monkeypatch.setattr(store, "end_call", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("disk full")))
+
+    async def quick():
+        pass
+
+    _drive_bot(monkeypatch, tenant, tmp_path, quick)
+    assert logged[-1]["outcome"] == "answered" and "seconds" in logged[-1]  # the final record still went out
