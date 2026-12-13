@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import sqlite3
@@ -14,7 +15,9 @@ import httpx
 from loguru import logger
 
 DB_PATH = os.getenv("DB_PATH", "data/vaani.db")
-SALT = os.getenv("CALLER_HASH_SALT", "vaani-local-salt")
+SALT = os.getenv("CALLER_HASH_SALT") or ("vaani-local-salt" if os.getenv("APP_ENV") in ("dev", "test") else "")
+if not SALT:  # a public default salt would let anyone reverse the hashes of 10-digit numbers
+    raise RuntimeError("CALLER_HASH_SALT is not set: add a long random value to the env (APP_ENV=dev allows a local default)")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS calls (
@@ -32,7 +35,9 @@ CREATE INDEX IF NOT EXISTS idx_calls_caller ON calls(caller_hash, started);
 
 
 def caller_hash(number: str) -> str:
-    return hashlib.sha256((SALT + "".join(c for c in number if c.isdigit())).encode()).hexdigest()[:16]
+    """HMAC of the caller's digits; a browser key ("web:<ip>") is hashed whole so IPs don't collapse to digits."""
+    key = number if number.startswith("web:") else "".join(c for c in number if c.isdigit())
+    return hmac.new(SALT.encode(), key.encode(), hashlib.sha256).hexdigest()[:16]
 
 
 @contextmanager
@@ -74,11 +79,12 @@ def calls_today(caller: str, path: str | None = None, now: float | None = None) 
         return c.execute("SELECT COUNT(*) FROM calls WHERE caller_hash=? AND started>=?", (caller_hash(caller), since)).fetchone()[0]
 
 
-def minutes_today(path: str | None = None, now: float | None = None) -> float:
+def minutes_today(path: str | None = None, now: float | None = None, open_seconds: float = 0) -> float:
+    """open_seconds: what a call with no end yet counts as (live, or its process was killed before end_call)."""
     now = now or time.time()
     since = now - 86400
     with conn(path) as c:
-        row = c.execute("SELECT COALESCE(SUM(COALESCE(seconds, 0)),0) FROM calls WHERE started>=?", (since,)).fetchone()
+        row = c.execute("SELECT COALESCE(SUM(CASE WHEN ended IS NULL THEN ? ELSE COALESCE(seconds, 0) END),0) FROM calls WHERE started>=?", (open_seconds, since)).fetchone()
     return row[0] / 60
 
 

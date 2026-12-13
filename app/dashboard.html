@@ -4,8 +4,8 @@ td,th{border-bottom:1px solid #2b3550;padding:6px 10px;text-align:left;font-size
 <h1>VaaniDesk: calls and bookings</h1><div id="kpi"></div>
 <h2>Calls</h2><table id="calls"></table><h2>Bookings</h2><table id="bookings"></table>
 <script>
-const t=new URLSearchParams(location.search).get('token')||'';
-const h={headers:{'x-dashboard-token':t}};
+const t=new URLSearchParams(location.hash.slice(1)).get('token')||'';
+const h={headers:{'Authorization':'Bearer '+t}};
 const fmt=x=>x?new Date(x*1000).toLocaleString():'';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function load(){

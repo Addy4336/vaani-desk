@@ -1,6 +1,6 @@
 """Spend guard: the prepaid balance must not be drained by loops, abuse or a viral call.
 
-Checked in /answer BEFORE a stream is opened, so a refused call costs only the ring, not STT/LLM/TTS.
+Checked in /answer (and /api/offer for browser sessions, keyed "web:<ip>") BEFORE a stream is opened, so a refused call costs only the ring, not STT/LLM/TTS.
 """
 
 from __future__ import annotations
@@ -20,8 +20,9 @@ class Limits:
 
 def check(caller: str, limits: Limits | None = None, path: str | None = None, now: float | None = None) -> tuple[bool, str]:
     limits = limits or Limits()
-    if store.calls_today(caller, path=path, now=now) >= limits.max_calls_per_caller_per_day:
+    known = caller.startswith("web:") or any(c.isdigit() for c in caller)  # hidden numbers would all share one hash and block each other
+    if known and store.calls_today(caller, path=path, now=now) >= limits.max_calls_per_caller_per_day:
         return False, "caller_daily_limit"
-    if store.minutes_today(path=path, now=now) >= limits.daily_minutes_cap:
+    if store.minutes_today(path=path, now=now, open_seconds=limits.max_call_seconds) >= limits.daily_minutes_cap:
         return False, "daily_minutes_cap"
     return True, "ok"
