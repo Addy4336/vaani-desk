@@ -224,6 +224,13 @@ const en = {
   sampleWhen: "Tomorrow · 5:00 pm",
   nudge: "This greeting has the name in English letters, so the voice may say it oddly.",
   nudgeBtn: "Add the name in {lang} letters",
+  // states
+  callErr: "Could not open this call",
+  agentLoadErr: "Could not load this agent",
+  retry: "Try again",
+  signOutErr: "Could not sign out. Check your internet and try again.",
+  opening: "Opening your day register…",
+  skipToContent: "Skip to main content",
 };
 
 export type Key = keyof typeof en;
@@ -435,6 +442,12 @@ const gu: Record<Key, string> = {
   sampleWhen: "કાલે · સાંજે 5:00",
   nudge: "આ સ્વાગત લાઇનમાં નામ અંગ્રેજી અક્ષરોમાં છે, એટલે અવાજ એને અજુગતું બોલી શકે.",
   nudgeBtn: "{lang} અક્ષરોમાં નામ ઉમેરો",
+  callErr: "આ કૉલ ખોલી શકાયો નહીં",
+  agentLoadErr: "આ એજન્ટ લોડ ન થયો",
+  retry: "ફરી પ્રયત્ન કરો",
+  signOutErr: "લૉગ આઉટ ન થયું. ઇન્ટરનેટ ચેક કરીને ફરી પ્રયત્ન કરો.",
+  opening: "તમારો ચોપડો ખુલે છે…",
+  skipToContent: "મુખ્ય ભાગ પર જાઓ",
 };
 
 const dict = { en, gu };

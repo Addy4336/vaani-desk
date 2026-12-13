@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ function LoginForm() {
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const { t } = useT();
+  const codeInput = useRef<HTMLInputElement>(null);
   // the emailed link only works in the browser that asked for it; the callback sends other browsers back here
   const [error, setError] = useState<Key | "">(useSearchParams().get("error") === "link" ? "err_link" : "");
 
@@ -44,7 +45,11 @@ function LoginForm() {
     setError("");
     const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token, type: "email" });
     setBusy(false);
-    if (error) return setError("err_code");
+    if (error) {
+      setCode("");
+      setError("err_code");
+      return setTimeout(() => codeInput.current?.focus()); // after the input is re-enabled
+    }
     router.replace("/");
     router.refresh();
   }
@@ -74,17 +79,18 @@ function LoginForm() {
                 <Label htmlFor="email">{t("email")}</Label>
                 <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 text-base" />
               </div>
-              <Button type="submit" disabled={busy || !email.includes("@")} className="h-11 w-full text-base">
+              <Button type="submit" disabled={busy} className="h-11 w-full text-base">
                 {busy ? t("sending") : <>{t("sendCode")} <ArrowRightIcon aria-hidden /></>}
               </Button>
             </form>
           ) : (
             <div className="mt-3 space-y-4">
               <h2 className="text-[30px] font-bold leading-tight">{t("checkEmail")}</h2>
-              <p className="text-muted-foreground">{t("sentTo").split("{email}")[0]}<span className="font-semibold text-foreground">{email}</span>{t("sentTo").split("{email}")[1]}</p>
-              <InputOTP maxLength={CODE_LEN} value={code} onChange={setCode} onComplete={verify} disabled={busy} autoFocus aria-label={t("codeAria")}>
-                <InputOTPGroup>
-                  {Array.from({ length: CODE_LEN }, (_, i) => <InputOTPSlot key={i} index={i} className="h-12 w-9 text-lg sm:w-11" />)}
+              <p id="sent-to" className="text-muted-foreground">{t("sentTo").split("{email}")[0]}<span className="font-semibold text-foreground">{email}</span>{t("sentTo").split("{email}")[1]}</p>
+              <InputOTP ref={codeInput} maxLength={CODE_LEN} value={code} onChange={setCode} onComplete={verify} disabled={busy} autoFocus aria-label={t("codeAria")}
+                aria-invalid={error === "err_code" || undefined} aria-describedby={error ? "sent-to login-error" : "sent-to"} containerClassName="w-full">
+                <InputOTPGroup className="w-full max-w-sm">
+                  {Array.from({ length: CODE_LEN }, (_, i) => <InputOTPSlot key={i} index={i} aria-invalid={error === "err_code" || undefined} className="h-12 min-w-0 flex-1 text-lg" />)}
                 </InputOTPGroup>
               </InputOTP>
               <div className="flex gap-3">
@@ -97,7 +103,8 @@ function LoginForm() {
             {t("justLooking")}{" "}
             <Link href="/try" className="font-medium text-foreground underline underline-offset-2">{t("tryDemo")}</Link>
           </p>
-          {error && <p role="alert" className="mt-4 text-sm font-medium text-destructive">{t(error)}</p>}
+          {/* always mounted so screen readers announce the message when it appears */}
+          <p id="login-error" role="alert" className="mt-4 text-sm font-medium text-destructive empty:hidden">{error && t(error)}</p>
         </div>
       </section>
     </main>

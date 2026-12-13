@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { LogOutIcon, MenuIcon, MoonIcon, SunIcon } from "lucide-react";
 import { useTheme } from "next-themes";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { listAgents } from "@/lib/agents-store";
@@ -71,7 +72,15 @@ function Rail({ agent, onNavigate }: { agent: AgentConfig | null | undefined; on
             variant="ghost"
             size="sm"
             className="-ml-2 text-rail-foreground hover:bg-black/15 hover:text-rail-foreground"
-            onClick={async () => { await supabase.auth.signOut(); router.replace("/login"); }}
+            onClick={async () => {
+              try {
+                const { error } = await supabase.auth.signOut();
+                if (error) throw error;
+                router.replace("/login");
+              } catch {
+                toast.error(t("signOutErr"));
+              }
+            }}
           >
             <LogOutIcon /> {t("signOut")}
           </Button>
@@ -113,6 +122,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[248px_1fr]">
+      <a href="#main" className="sr-only z-50 rounded-md bg-background px-4 py-3 font-semibold text-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3">{t("skipToContent")}</a>
       <aside className="sticky top-0 hidden h-dvh border-r-[6px] border-turmeric bg-rail md:block">
         <Rail agent={agent} />
       </aside>
@@ -133,7 +143,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </Sheet>
         </div>
       </header>
-      <main className="min-w-0">{children}</main>
+      <main id="main" tabIndex={-1} className="min-w-0 outline-none">{children}</main>
     </div>
   );
 }
