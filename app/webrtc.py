@@ -12,7 +12,7 @@ import os
 import time
 import uuid
 import wave
-from collections import defaultdict, deque
+from collections import deque
 from collections.abc import Awaitable, Callable
 
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request, Response
@@ -44,14 +44,21 @@ active_sessions = 0  # browser sessions running now, capped by MAX_WEB_SESSIONS
 class HourlyLimit:
     """shortcut: in-memory and per process (resets on restart, not shared between instances); move to Redis/Supabase when scaling out."""
 
+    max_keys = 10000  # addresses tracked at once; past this, new ones are refused so memory cannot grow without bound
+
     def __init__(self, per_hour: int):
-        self.per_hour, self.hits = per_hour, defaultdict(deque)
+        self.per_hour, self.hits = per_hour, {}
 
     def allow(self, key: str, now: float | None = None) -> bool:
         now = now or time.monotonic()
-        if len(self.hits) > 10000:  # forget idle keys so many IPs cannot grow memory without bound
-            self.hits = defaultdict(deque, {k: q for k, q in self.hits.items() if q[-1] > now - 3600})
-        q = self.hits[key]
+        q = self.hits.pop(key, None)  # re-inserted below, so the dict stays in last-use order and idle keys sit at the front
+        while self.hits and not ((first := next(iter(self.hits.values()))) and first[-1] > now - 3600):
+            del self.hits[next(iter(self.hits))]
+        if q is None:
+            if len(self.hits) >= self.max_keys:
+                return False  # fail closed: refuse a new address rather than grow the table
+            q = deque()
+        self.hits[key] = q
         while q and q[0] <= now - 3600:
             q.popleft()
         if len(q) >= self.per_hour:
@@ -61,9 +68,12 @@ class HourlyLimit:
 
 
 def client_ip(request: Request) -> str:
-    """The socket peer, or X-Forwarded-For's first hop when TRUST_PROXY=1 (only behind a proxy that sets it)."""
+    """The socket peer, or X-Forwarded-For's last hop when TRUST_PROXY=1.
+
+    TRUST_PROXY=1 assumes exactly one trusted proxy in front: the last hop is the one it appended; earlier hops are client-controlled.
+    """
     if os.getenv("TRUST_PROXY") == "1" and (fwd := request.headers.get("x-forwarded-for")):
-        return fwd.split(",")[0].strip()
+        return fwd.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 
@@ -124,14 +134,16 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
     @app.post("/sessions/{session_id}/api/offer")
     async def offer(request: Request, background_tasks: BackgroundTasks, body: dict = Body(...), session_id: str | None = None):
         global active_sessions
-        ip = client_ip(request)
-        if not offer_limit.allow(ip):
-            return too_many("too many test calls from this address, try again in an hour")
         # the JS client sends requestData (camelCase); a typed body would drop it silently, so parse the way Pipecat's runner does
         try:
             offer_req = SmallWebRTCRequest.from_dict(body)
         except TypeError:
             raise HTTPException(status_code=400, detail="bad offer")
+        if offer_req.pc_id and offer_req.pc_id in handler._pcs_map:  # renegotiation of a live session: it already passed the checks and holds its slot
+            return await handler.handle_web_request(request=offer_req, webrtc_connection_callback=lambda c: asyncio.sleep(0))  # callback unused: the live connection is reused
+        ip = client_ip(request)
+        if not offer_limit.allow(ip):
+            return too_many("too many test calls from this address, try again in an hour")
         data = offer_req.request_data or {}
         wanted = data.get("tenant_id") if isinstance(data, dict) else None
         tenants = await get_tenants()
@@ -166,8 +178,11 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
         active_sessions += 1  # taken before the await, so parallel offers cannot all pass the check
         try:
             return await handler.handle_web_request(request=offer_req, webrtc_connection_callback=on_connection)
+        except BaseException:
+            started = False  # the session task only runs with a response, so a failed offer never starts it even after the callback
+            raise
         finally:
-            if not started:  # failed, or a renegotiation of a running session: nothing new to hold
+            if not started:  # failed: nothing new to hold
                 active_sessions -= 1
 
     @app.post("/api/say")

@@ -24,7 +24,7 @@ def test_offer_uses_forwarded_ip_only_when_proxy_trusted(web, monkeypatch):
     req = type("R", (), {"headers": {"x-forwarded-for": "1.2.3.4, 10.0.0.1"}, "client": type("C", (), {"host": "10.0.0.9"})()})()
     assert webrtc.client_ip(req) == "10.0.0.9"
     monkeypatch.setenv("TRUST_PROXY", "1")
-    assert webrtc.client_ip(req) == "1.2.3.4"
+    assert webrtc.client_ip(req) == "10.0.0.1"  # the hop our own proxy appended
 
 
 def test_concurrent_web_sessions_capped_and_released(web, monkeypatch):
@@ -135,3 +135,79 @@ def test_api_docs_off_unless_dev(client, monkeypatch):
 
     importlib.reload(main)
     assert TestClient(main.app).get("/openapi.json").status_code == 200
+
+
+def test_forged_leading_forwarded_hop_does_not_change_the_key(monkeypatch):
+    from app import webrtc
+
+    monkeypatch.setenv("TRUST_PROXY", "1")
+    req = lambda fwd: type("R", (), {"headers": {"x-forwarded-for": fwd}, "client": type("C", (), {"host": "10.0.0.9"})()})()
+    assert webrtc.client_ip(req("6.6.6.6, 1.2.3.4")) == webrtc.client_ip(req("7.7.7.7, 1.2.3.4")) == "1.2.3.4"
+
+
+def test_hourly_limit_key_table_is_bounded_and_forgets_idle_keys():
+    from app.webrtc import HourlyLimit
+
+    lim = HourlyLimit(5)
+    lim.max_keys = 2
+    assert lim.allow("a", 1.0) and lim.allow("b", 2.0)
+    assert not lim.allow("c", 3.0) and len(lim.hits) == 2  # full of live keys: a new one is refused, not stored
+    assert lim.allow("a", 4.0)  # known keys still work
+    assert lim.allow("c", 3700.0) and len(lim.hits) <= 2  # an hour later the idle keys are evicted
+
+
+def test_web_sessions_have_their_own_daily_cap(tmp_path):
+    from app import guard, store
+
+    db = str(tmp_path / "w.db")
+    now = time.time()
+    for i in range(6):  # 6 browser minutes: over the phone cap, at the web cap
+        store.start_call(f"web-{i}", "t", store.caller_hash(f"web:10.0.0.{i}"), "web", db, now - 70)
+        store.end_call(f"web-{i}", "answered", {}, path=db, now=now - 10)
+    lim = guard.Limits(max_call_seconds=150, max_calls_per_caller_per_day=9, daily_minutes_cap=5, daily_web_minutes_cap=6)
+    assert guard.check("+919800000001", lim, db, now) == (True, "ok")
+    assert guard.check("web:10.0.0.99", lim, db, now) == (False, "daily_minutes_cap")
+
+
+def _fake_handler_app(web, monkeypatch, fail: bool):
+    """The bench with Pipecat's handler swapped for a fake: one live pc_id, and new offers that run the callback then fail or answer."""
+    from app import webrtc
+
+    class Handler:
+        def __init__(self):
+            self._pcs_map = {"live": object()}
+
+        async def handle_web_request(self, request, webrtc_connection_callback):
+            if request.pc_id not in self._pcs_map:
+                await webrtc_connection_callback(object())
+                if fail:
+                    raise RuntimeError("SmallWebRTC connection produced no SDP answer")
+            return {"sdp": "x", "type": "answer", "pc_id": request.pc_id or "new"}
+
+    web()  # sets the bench env
+    monkeypatch.setattr(webrtc, "SmallWebRTCRequestHandler", Handler)
+    import app.main as main
+
+    importlib.reload(main)
+    return TestClient(main.app, raise_server_exceptions=False)
+
+
+def test_renegotiation_of_a_live_session_skips_limits_guard_and_cap(web, monkeypatch):
+    from app import guard, webrtc
+
+    monkeypatch.setenv("OFFER_LIMIT_PER_HOUR", "0")
+    c = _fake_handler_app(web, monkeypatch, fail=False)
+    monkeypatch.setattr(guard, "check", lambda key: (False, "x"))
+    monkeypatch.setattr(webrtc, "active_sessions", 3)
+    assert c.post("/api/offer", json={"sdp": "s", "type": "offer", "pc_id": "live"}).status_code == 200
+    assert webrtc.active_sessions == 3
+    assert c.post("/api/offer", json={"sdp": "s", "type": "offer"}).status_code == 429  # a new session is still limited
+
+
+def test_failed_offer_after_the_callback_gives_the_slot_back(web, monkeypatch):
+    from app import webrtc
+
+    c = _fake_handler_app(web, monkeypatch, fail=True)
+    before = webrtc.active_sessions
+    codes = [c.post("/api/offer", json={"sdp": "s", "type": "offer"}).status_code for _ in range(4)]
+    assert codes == [500] * 4 and webrtc.active_sessions == before  # 4 failures past a cap of 3: none refused as busy

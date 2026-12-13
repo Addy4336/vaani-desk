@@ -99,3 +99,11 @@ def test_an_empty_caller_turn_after_the_read_back_does_not_count_as_a_yes(tenant
     loop.run_until_complete(bot.run_bot(transport, "c1", tenant, "h", "web"))
     loop.close()
     assert results[1]["error"] == "caller_has_not_replied_yet"
+
+
+def test_unpadded_morning_slot_counts_as_passed_in_the_afternoon(tenant, tmp_path):
+    from dataclasses import replace
+
+    t = replace(tenant, slots=("9:00", "17:00"))
+    tools = BookingTools(t, "c1", ConfirmGate(), str(tmp_path / "t.db"), clock=frozen(2026, 12, 13, 14, 30))
+    assert tools.free_slots()["free"] == ["17:00"]

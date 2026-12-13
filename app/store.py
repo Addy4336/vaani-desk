@@ -79,12 +79,16 @@ def calls_today(caller: str, path: str | None = None, now: float | None = None) 
         return c.execute("SELECT COUNT(*) FROM calls WHERE caller_hash=? AND started>=?", (caller_hash(caller), since)).fetchone()[0]
 
 
-def minutes_today(path: str | None = None, now: float | None = None, open_seconds: float = 0) -> float:
-    """open_seconds: what a call with no end yet counts as (live, or its process was killed before end_call)."""
+def minutes_today(path: str | None = None, now: float | None = None, open_seconds: float = 0, web: bool = False) -> float:
+    """open_seconds: what a call with no end yet counts as (live, or its process was killed before end_call).
+    web: count browser sessions (ids "web-...") instead of phone calls; each has its own daily cap."""
     now = now or time.time()
     since = now - 86400
     with conn(path) as c:
-        row = c.execute("SELECT COALESCE(SUM(CASE WHEN ended IS NULL THEN ? ELSE COALESCE(seconds, 0) END),0) FROM calls WHERE started>=?", (open_seconds, since)).fetchone()
+        row = c.execute(
+            "SELECT COALESCE(SUM(CASE WHEN ended IS NULL THEN ? ELSE COALESCE(seconds, 0) END),0) FROM calls WHERE started>=? AND (id LIKE 'web-%') = ?",
+            (open_seconds, since, int(web)),
+        ).fetchone()
     return row[0] / 60
 
 
@@ -124,7 +128,7 @@ def book(tenant: str, day: str, slot: str, name: str, service: str, call_id: str
             error = f"{r.status_code} {r.text[:200]}"
         except Exception as e:
             error = repr(e)
-        logger.error(f"booking not saved, store unavailable ({error}): call={call_id} name={name} day={day} slot={slot}")  # for the owner to reconcile by hand
+        logger.error(f"booking not saved, store unavailable ({error}): call={call_id} day={day} slot={slot}")  # for the owner to reconcile by hand
         return None
     try:
         with conn(path) as c:

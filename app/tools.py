@@ -76,7 +76,8 @@ class BookingTools:
         """Free slots, without the ones already gone today."""
         now = self._now()
         free = store.free_slots(self.tenant.slots, self.tenant.id, day, self.db_path)
-        return [s for s in free if s > now.strftime("%H:%M")] if day == now.strftime("%Y-%m-%d") else free
+        hm = lambda s: tuple(map(int, s.split(":")))  # compared as numbers: as strings "9:00" sorts after "14:00"
+        return [s for s in free if hm(s) > (now.hour, now.minute)] if day == now.strftime("%Y-%m-%d") else free
 
     def free_slots(self, date: str | None = None) -> dict:
         day, err = self._day(date)
