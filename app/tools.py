@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from pipecat.adapters.schemas.function_schema import FunctionSchema
@@ -47,8 +47,8 @@ SCHEMAS = ToolsSchema(
 
 
 class BookingTools:
-    def __init__(self, tenant: Tenant, call_id: str, gate: ConfirmGate, db_path: str | None = None):
-        self.tenant, self.call_id, self.gate, self.db_path = tenant, call_id, gate, db_path
+    def __init__(self, tenant: Tenant, call_id: str, gate: ConfirmGate, db_path: str | None = None, clock=datetime.now):
+        self.tenant, self.call_id, self.gate, self.db_path, self.clock = tenant, call_id, gate, db_path, clock
         self.call_lang = CallLanguage(tenant.default_language)
         self.lang = tenant.default_language  # the call's language: read-back and confirmation are spoken in it, whatever language the LLM passes
 
@@ -56,23 +56,45 @@ class BookingTools:
         """Called by the bot for each caller turn."""
         self.lang = self.call_lang.hear(text)
 
+    def _now(self) -> datetime:
+        return self.clock(ZoneInfo(self.tenant.timezone))
+
     def _today(self) -> str:
-        return datetime.now(ZoneInfo(self.tenant.timezone)).strftime("%Y-%m-%d")
+        return self._now().strftime("%Y-%m-%d")
+
+    def _day(self, given: str | None) -> tuple[str, dict | None]:
+        """The day as YYYY-MM-DD, or an error the LLM can relay when it is not a real date or has passed."""
+        try:
+            day = date.fromisoformat(given).isoformat() if given else self._today()  # normalised, so one day is one key in the unique index
+        except ValueError:
+            return "", {"ok": False, "error": "invalid_date", "next": "That date does not exist. Ask the caller which date they want."}
+        if day < self._today():
+            return day, {"ok": False, "error": "date_in_past", "next": "That date has already passed. Ask the caller for a date from today on."}
+        return day, None
+
+    def _open(self, day: str) -> list[str]:
+        """Free slots, without the ones already gone today."""
+        now = self._now()
+        free = store.free_slots(self.tenant.slots, self.tenant.id, day, self.db_path)
+        return [s for s in free if s > now.strftime("%H:%M")] if day == now.strftime("%Y-%m-%d") else free
 
     def free_slots(self, date: str | None = None) -> dict:
-        day = date or self._today()
-        return {"date": day, "free": store.free_slots(self.tenant.slots, self.tenant.id, day, self.db_path)}
+        day, err = self._day(date)
+        return err or {"date": day, "free": self._open(day)}
 
     def propose(self, name: str, service: str, slot: str, date: str | None = None, language: str | None = None) -> dict:
         if not name.strip():
             return {"ok": False, "error": "name_missing", "next": "Ask the caller for their name, then call propose_booking again."}
-        day = date or self._today()
+        day, err = self._day(date)
+        if err:
+            return err
         names = {s["name"].lower(): s["name"] for s in self.tenant.services}
         names.update({s["spoken"].lower(): s["name"] for s in self.tenant.services if s["spoken"]})
         if service.lower() not in names:
             return {"ok": False, "error": "unknown_service", "services": [s["name"] for s in self.tenant.services]}
-        if slot not in store.free_slots(self.tenant.slots, self.tenant.id, day, self.db_path):
-            return {"ok": False, "error": "slot_not_free", "free": store.free_slots(self.tenant.slots, self.tenant.id, day, self.db_path)}
+        free = self._open(day)
+        if slot not in free:
+            return {"ok": False, "error": "slot_not_free", "free": free}
         details = {"name": name.strip()[:60], "service": names[service.lower()], "slot": slot, "day": day}
         token = self.gate.propose(details)
         result = {"ok": True, "token": token, "read_back": details, "next": "Read these details to the caller and ask them to say yes."}
@@ -88,6 +110,8 @@ class BookingTools:
         if not ok:
             return {"ok": False, "error": reason}
         booked = store.book(self.tenant.id, details["day"], details["slot"], details["name"], details["service"], self.call_id, self.db_path)
+        if booked is None:
+            return {"ok": False, "error": "store_unavailable", "next": "Tell the caller plainly that the booking system is busy and the booking is NOT made; ask them to try again in a minute or call back."}
         if not booked:
-            return {"ok": False, "error": "slot_just_taken", "free": store.free_slots(self.tenant.slots, self.tenant.id, details["day"], self.db_path)}
+            return {"ok": False, "error": "slot_just_taken", "free": self._open(details["day"])}
         return {"ok": True, "booked": details, "say": phrases.confirmed(details["name"], self._spoken(details["service"]), details["day"], details["slot"], self._today(), self.lang)}

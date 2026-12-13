@@ -32,6 +32,7 @@ from app.services import SAMPLE_RATE, build_llm, build_stt, build_tts
 from app.tools import SCHEMAS, BookingTools
 
 MAX_CALL_SECONDS = int(os.getenv("MAX_CALL_SECONDS", "150"))
+END_GRACE_SECONDS = 10
 
 
 def plivo_transport(websocket: WebSocket, stream_id: str, call_id: str) -> FastAPIWebsocketTransport:
@@ -76,10 +77,13 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
 
     async def propose_booking(params):
         a = params.arguments
-        await deliver(params, await asyncio.to_thread(tools.propose, a.get("name") or "", a.get("service") or "", a.get("slot") or "", a.get("date"), a.get("language")))
+        result = await asyncio.to_thread(tools.propose, a.get("name") or "", a.get("service") or "", a.get("slot") or "", a.get("date"), a.get("language"))
+        logger.info(f"call {call_id} propose_booking: {result.get('error') or 'ok'} day={a.get('date')} slot={a.get('slot')}")  # no caller name in logs
+        await deliver(params, result)
 
     async def confirm_booking(params):
         result = await asyncio.to_thread(tools.confirm, params.arguments.get("token") or "", params.arguments.get("language"))
+        logger.info(f"call {call_id} confirm_booking: {result.get('error') or 'booked'}")
         booked["done"] = booked["done"] or result.get("ok", False)
         if result.get("ok"):  # the browser test panel shows it as a posted slip; phone calls ignore it
             b = result["booked"]
@@ -103,20 +107,20 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
 
     @user_agg.event_handler("on_user_turn_stopped")
     async def on_user_turn_stopped(aggregator, strategy, message):
-        gate.note_user_turn()
         text = getattr(message, "content", "") or ""
-        if text:
+        if text:  # an empty or noise turn is not the caller's reply to a read-back
+            gate.note_user_turn()
             tools.hear(text)
             transcript.append({"role": "caller", "text": text, "lang": turn_language(text)})  # the recogniser writes every language in one script, so mark the real one
             heard.append(text)
-            logger.info(f"call {call_id} caller: {text}")
+            logger.info(f"call {call_id} caller: {len(text)} chars {transcript[-1]['lang']}")  # the words go to the calls table, not the log
 
     @assistant_agg.event_handler("on_assistant_turn_stopped")
     async def on_assistant_turn_stopped(aggregator, message):
         text = getattr(message, "content", "") or ""
         if text:
             transcript.append({"role": "agent", "text": text, "lang": turn_language(text)})
-        logger.info(f"call {call_id} bot: {text}")
+        logger.info(f"call {call_id} bot: {len(text)} chars")
 
     pipeline = Pipeline([transport.input(), build_stt(tenant), user_agg, llm, build_tts(tenant, sample_rate, phone), transport.output(), assistant_agg])
     worker = PipelineWorker(
@@ -140,6 +144,9 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
         await asyncio.sleep(MAX_CALL_SECONDS)
         logger.warning(f"call {call_id} hit {MAX_CALL_SECONDS}s limit, ending")
         await worker.queue_frames([EndFrame()])
+        await asyncio.sleep(END_GRACE_SECONDS)  # the EndFrame queues behind a stuck LLM or TTS request
+        logger.error(f"call {call_id} still running {END_GRACE_SECONDS}s after the limit, cancelling")
+        await worker.cancel()
 
     guard_task = asyncio.create_task(hard_stop())
     try:
@@ -149,6 +156,9 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
     finally:
         guard_task.cancel()
         outcome = "booked" if booked["done"] else ("timeout" if time.monotonic() - started >= MAX_CALL_SECONDS - 1 else "answered")
-        store.end_call(call_id, outcome, mix_summary(heard))
+        try:
+            await asyncio.to_thread(store.end_call, call_id, outcome, mix_summary(heard))
+        except Exception:
+            logger.exception(f"call {call_id} end not saved locally")  # ERROR level; the Supabase record below still goes out
         await asyncio.to_thread(store.log_call, call_id, tenant.id, phone, caller_tail, None, seconds=round(time.monotonic() - started, 1), outcome=outcome, languages=tools.call_lang.counts, transcript=transcript)
         logger.info(f"call {call_id} ended outcome={outcome}")

@@ -105,20 +105,21 @@ def free_slots(tenant_slots: tuple[str, ...], tenant: str, day: str, path: str |
     return [s for s in tenant_slots if s not in taken]
 
 
-def book(tenant: str, day: str, slot: str, name: str, service: str, call_id: str | None, path: str | None = None) -> bool:
-    """Returns False if the slot is already taken (unique constraint, so races are safe) or could not be written."""
+def book(tenant: str, day: str, slot: str, name: str, service: str, call_id: str | None, path: str | None = None) -> bool | None:
+    """True if booked, False if the slot is already taken (unique constraint, so races are safe), None if the store could not be reached."""
     if sb := _sb():
         row = {"agent_slug": tenant, "call_id": call_id, "name": name, "service": service, "day": day, "slot": slot}
         try:
             r = httpx.post(f"{sb[0]}/bookings", json=row, headers=sb[1], timeout=3)
             if r.status_code == 409 and "23505" not in r.text:  # not a taken slot: the call row is missing, so book without the link
                 r = httpx.post(f"{sb[0]}/bookings", json={**row, "call_id": None}, headers=sb[1], timeout=3)
-            if r.status_code >= 400 and r.status_code != 409:
-                logger.warning(f"supabase booking failed: {r.status_code} {r.text[:200]}")
-            return r.is_success
+            if r.is_success or (r.status_code == 409 and "23505" in r.text):
+                return r.is_success
+            error = f"{r.status_code} {r.text[:200]}"
         except Exception as e:
-            logger.warning(f"supabase booking failed: {e}")
-            return False
+            error = repr(e)
+        logger.error(f"booking not saved, store unavailable ({error}): call={call_id} name={name} day={day} slot={slot}")  # for the owner to reconcile by hand
+        return None
     try:
         with conn(path) as c:
             c.execute(
@@ -143,7 +144,7 @@ def log_call(call_id: str, tenant: str, phone: bool, tail: str, started_at: floa
             r = httpx.post(f"{sb[0]}/calls", json=row, headers=sb[1], timeout=3)
         r.raise_for_status()
     except Exception as e:
-        logger.warning(f"supabase call log not written: {e}")
+        logger.error(f"supabase call log not written: {e}")
 
 
 def recent_calls(limit: int = 50, path: str | None = None) -> list[dict]:

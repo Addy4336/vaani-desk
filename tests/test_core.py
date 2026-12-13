@@ -71,15 +71,15 @@ def test_booking_flow_and_double_booking(tenants, db):
     t = tenants["dr_shah_dental"]
     g = ConfirmGate()
     tools = BookingTools(t, "c1", g, db)
-    r = tools.propose("Ravi", "Root canal", "17:00", "2026-12-10")
+    r = tools.propose("Ravi", "Root canal", "17:00", "2030-12-10")
     assert r["ok"]
     assert tools.confirm(r["token"])["error"] == "caller_has_not_replied_yet"
     g.note_user_turn()
     assert tools.confirm(r["token"])["ok"]
     g2 = ConfirmGate()
     tools2 = BookingTools(t, "c2", g2, db)
-    assert tools2.propose("Mina", "Root canal", "17:00", "2026-12-10")["error"] == "slot_not_free"
-    assert "17:00" not in tools2.free_slots("2026-12-10")["free"]
+    assert tools2.propose("Mina", "Root canal", "17:00", "2030-12-10")["error"] == "slot_not_free"
+    assert "17:00" not in tools2.free_slots("2030-12-10")["free"]
 
 
 def test_unknown_service_rejected(tenants, db):
@@ -363,7 +363,7 @@ def test_supabase_booking_insert_taken_slot_and_network_error(monkeypatch):
     def boom(*a, **k):
         raise store.httpx.ConnectError("down")
     monkeypatch.setattr(store.httpx, "post", boom)
-    assert store.book("dr", "2030-01-01", "10:00", "A", "Root canal", "c1") is False  # never claims success
+    assert store.book("dr", "2030-01-01", "10:00", "A", "Root canal", "c1") is None  # never claims success, never says taken
 
 
 def test_supabase_free_slots_reads_taken_slots_and_fails_closed(monkeypatch):
