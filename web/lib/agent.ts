@@ -18,6 +18,13 @@ export type AgentConfig = {
   greeting: { gu?: string; hi?: string; en?: string };
 };
 
+// The greetings with the old business name swapped for the new one, or null to leave them alone: an empty new name
+// or a very short old one (a partial name like "H" would hit "Hello") is skipped. "$" in the name stays literal.
+export function renameGreetings(greeting: AgentConfig["greeting"], from: string, to: string): AgentConfig["greeting"] | null {
+  if (!to || from.length < 3 || from === to) return null;
+  return Object.fromEntries(Object.entries(greeting).map(([k, v]) => [k, v?.replaceAll(from, () => to)]));
+}
+
 // Database rule: ^[a-z0-9_]{2,40}$
 export function slugify(name: string): string {
   return name

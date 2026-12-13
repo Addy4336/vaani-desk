@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
 export type UiLang = "en" | "gu";
 export const UI_LANG_KEY = "vd-ui-lang";
 
-const en = {
+export const en = {
   // shell
   tagline: "AI receptionist, Gujarati · Hindi · English",
   navSetup: "Agent setup",
@@ -235,7 +235,7 @@ const en = {
 
 export type Key = keyof typeof en;
 
-const gu: Record<Key, string> = {
+export const gu: Record<Key, string> = {
   tagline: "AI રિસેપ્શનિસ્ટ, ગુજરાતી · હિન્દી · અંગ્રેજી",
   navSetup: "એજન્ટ સેટઅપ",
   navTest: "ટેસ્ટ કૉલ",
@@ -294,7 +294,7 @@ const gu: Record<Key, string> = {
   notFound: "એજન્ટ મળ્યો નહીં",
   notFoundBody: "આ બ્રાઉઝરમાં “{slug}” નામનો કોઈ એજન્ટ નથી.",
   notFoundHint: "કદાચ બીજા બ્રાઉઝરમાં બનાવ્યો હોય, અથવા લિંકમાં ભૂલ હોય.",
-  setupTitle: "તમારો એજન્ટ સેટ કરો",
+  setupTitle: "તમારો {kind} એજન્ટ સેટ કરો",
   saving: "સેવ થાય છે…",
   notSaved: "સેવ ન થયું, આગલા ફેરફાર વખતે ફરી પ્રયત્ન થશે",
   saved: "સેવ થયું",

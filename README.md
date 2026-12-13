@@ -28,4 +28,11 @@ copy .env.example .env      # fill in with an editor
 .venv\Scripts\uvicorn app.main:app --port 8000
 ngrok http 8000             # set PUBLIC_BASE_URL to the https URL
 ```
+
+## Checks
+GitHub Actions, free tier (`.github/workflows/`):
+- `ci.yml`, on every push and pull request: `py` runs `pytest -q` with fake keys (no provider is called); `web` runs `npm ci`, `npx next typegen && npx tsc --noEmit`, `npm run lint`, `npm test` (Vitest, pure functions in `web/lib/*.test.ts`) and `npm run build`. The five tiny-TTS tests are skipped in CI because the voices in `data/models/` are not in the repo; run them locally.
+- `keepalive.yml`, daily and by hand: one read of `agents` so the free Supabase project is not paused. Add two repository secrets (Settings → Secrets and variables → Actions): `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (the publishable key, never the service-role key). GitHub stops scheduled runs after 60 days without repo activity; re-enable it in the Actions tab.
+
+Run the web checks locally from `web/`: `npm test`, `npx tsc --noEmit`, `npm run lint`.
 Plivo application answer URL: `https://<host>/answer` (POST). Put the rented number in `tenants.yaml` (digits only).
