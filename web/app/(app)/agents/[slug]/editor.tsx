@@ -15,7 +15,7 @@ import { TestCallPanel } from "@/components/test-call-panel";
 import { getAgent, saveAgent } from "@/lib/agents-store";
 import { demoCall } from "@/lib/demo-call";
 import { useTestCall } from "@/lib/use-test-call";
-import type { AgentConfig, Lang } from "@/lib/agent";
+import { renameGreetings, type AgentConfig, type Lang } from "@/lib/agent";
 import { useT } from "@/lib/i18n";
 
 const steps = ["step1", "step2", "step3", "step4"] as const;
@@ -112,11 +112,11 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
   const set = (patch: Partial<AgentConfig>) => { dirty.current = true; setAgent({ ...agent, ...patch }); };
   // Rewrite the old name in every greeting once the name field loses focus: doing it per keystroke would replace
   // partial names like "H" inside other words ("Hello"). An emptied or very short old name leaves the greetings alone.
-  const renameGreetings = () => {
-    const from = named.current, to = agent.name.trim();
-    if (!to || from.length < 3 || from === to) return;
+  const renameOnBlur = () => {
+    const to = agent.name.trim(), greeting = renameGreetings(agent.greeting, named.current, to);
+    if (!greeting) return;
     named.current = to;
-    set({ greeting: Object.fromEntries(Object.entries(agent.greeting).map(([k, v]) => [k, v?.replaceAll(from, () => to)])) });
+    set({ greeting });
   };
   // Same for the Gujarati / Hindi letters name, in that language's greeting only; the first time it replaces the English name.
   const renameLocal = (l: "gu" | "hi") => {
@@ -200,7 +200,7 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
             <Module title={t("step1")}>
               <div className="grid gap-4 p-4 sm:grid-cols-2">
                 <Field id="name" label={t("businessName")}>
-                  <Input id="name" value={agent.name} onChange={(e) => set({ name: e.target.value })} onBlur={renameGreetings} aria-describedby="name-hint" />
+                  <Input id="name" value={agent.name} onChange={(e) => set({ name: e.target.value })} onBlur={renameOnBlur}aria-describedby="name-hint" />
                   <p id="name-hint" className="text-xs text-muted-foreground">{t("nameHint")}</p>
                 </Field>
                 <Field id="kind" label={t("kind")}><Input id="kind" value={agent.kind} onChange={(e) => set({ kind: e.target.value })} /></Field>
