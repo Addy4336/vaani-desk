@@ -61,3 +61,11 @@ def confirmed(name: str, service: str, day: str, slot: str, today: str, lang: st
     if lang == "en":
         return f"Done, {name}: {service} {when} is booked. Anything else I can help with?"
     return f"બરાબર {name}, {service} માટે {when} અપોઇન્ટમેન્ટ પાક્કી થઈ ગઈ છે. બીજું કંઈ મદદ કરી શકું?"
+
+
+def slot_passed(lang: str = "gu") -> str:
+    if lang == "hi":
+        return "माफ़ कीजिए, वह समय अब निकल चुका है, इसलिए बुकिंग नहीं हुई। कोई और समय बताऊँ?"
+    if lang == "en":
+        return "Sorry, that time has just passed, so the booking was not made. Shall I find another time?"
+    return "માફ કરશો, એ સમય હવે વીતી ગયો છે, એટલે અપોઇન્ટમેન્ટ થઈ નથી. બીજો સમય જોઈએ?"

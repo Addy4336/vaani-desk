@@ -72,12 +72,14 @@ class BookingTools:
             return day, {"ok": False, "error": "date_in_past", "next": "That date has already passed. Ask the caller for a date from today on."}
         return day, None
 
+    def _gone(self, day: str, slot: str) -> bool:
+        """The slot's day is today and its time has been reached (past days are refused by _day)."""
+        now = self._now()
+        return day == now.strftime("%Y-%m-%d") and tuple(map(int, slot.split(":"))) <= (now.hour, now.minute)  # compared as numbers: as strings "9:00" sorts after "14:00"
+
     def _open(self, day: str) -> list[str]:
         """Free slots, without the ones already gone today."""
-        now = self._now()
-        free = store.free_slots(self.tenant.slots, self.tenant.id, day, self.db_path)
-        hm = lambda s: tuple(map(int, s.split(":")))  # compared as numbers: as strings "9:00" sorts after "14:00"
-        return [s for s in free if hm(s) > (now.hour, now.minute)] if day == now.strftime("%Y-%m-%d") else free
+        return [s for s in store.free_slots(self.tenant.slots, self.tenant.id, day, self.db_path) if not self._gone(day, s)]
 
     def free_slots(self, date: str | None = None) -> dict:
         day, err = self._day(date)
@@ -110,6 +112,8 @@ class BookingTools:
         ok, reason, details = self.gate.confirm(token)
         if not ok:
             return {"ok": False, "error": reason}
+        if self._day(details["day"])[1] or self._gone(details["day"], details["slot"]):  # the caller may have taken minutes to say yes
+            return {"ok": False, "error": "slot_passed", "next": "Say this to the caller, then offer another time: " + phrases.slot_passed(self.lang)}
         booked = store.book(self.tenant.id, details["day"], details["slot"], details["name"], details["service"], self.call_id, self.db_path)
         if booked is None:
             return {"ok": False, "error": "store_unavailable", "next": "Tell the caller plainly that the booking system is busy and the booking is NOT made; ask them to try again in a minute or call back."}

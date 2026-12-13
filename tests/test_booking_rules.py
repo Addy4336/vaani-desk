@@ -107,3 +107,19 @@ def test_unpadded_morning_slot_counts_as_passed_in_the_afternoon(tenant, tmp_pat
     t = replace(tenant, slots=("9:00", "17:00"))
     tools = BookingTools(t, "c1", ConfirmGate(), str(tmp_path / "t.db"), clock=frozen(2026, 12, 13, 14, 30))
     assert tools.free_slots()["free"] == ["17:00"]
+
+
+@pytest.mark.parametrize("lang,word", [("gu", "સમય"), ("hi", "समय"), ("en", "passed")])
+def test_confirm_refuses_a_slot_that_passed_while_the_caller_was_deciding(tenant, tmp_path, lang, word):
+    now = [datetime(2026, 12, 13, 16, 50)]
+    db = str(tmp_path / "t.db")
+    g = ConfirmGate()
+    tools = BookingTools(tenant, "c1", g, db, clock=lambda tz: now[0].replace(tzinfo=tz))
+    tools.lang = lang
+    r = tools.propose("Ravi", "Root canal", "17:00", "2026-12-13")
+    assert r["ok"]
+    g.note_user_turn()
+    now[0] = datetime(2026, 12, 13, 17, 5)  # the caller took 15 minutes to say yes
+    out = tools.confirm(r["token"])
+    assert out["ok"] is False and out["error"] == "slot_passed" and word in out["next"]
+    assert "17:00" in store.free_slots(tenant.slots, tenant.id, "2026-12-13", db)  # nothing was booked
