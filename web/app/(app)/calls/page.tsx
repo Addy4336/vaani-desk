@@ -22,9 +22,9 @@ export default function CallsPage() {
 function LangChip({ lang, count }: { lang: Lang; count?: number }) {
   const { t } = useT();
   return (
-    <abbr title={t(lang)} className="rounded-sm border px-1.5 font-heading text-[11px] font-semibold uppercase no-underline">
-      {lang}{count != null && <span className="ml-1 font-normal text-muted-foreground">{count}</span>}
-    </abbr>
+    <span className="rounded-sm border px-1.5 font-heading text-[11px] font-semibold uppercase">
+      <span aria-hidden>{lang}</span><span className="sr-only">{t(lang)}</span>{count != null && <span className="ml-1 font-normal text-muted-foreground">{count}</span>}
+    </span>
   );
 }
 
@@ -36,7 +36,8 @@ function Calls() {
   const openId = params.get("call");
   const [calls, setCalls] = useState<Call[] | null | "error">(null);
   const [agents, setAgents] = useState<AgentConfig[]>([]);
-  const [extra, setExtra] = useState<Call | null>(null); // a linked call older than the newest 50
+  const [extra, setExtra] = useState<Call | null | "error">(null); // a linked call older than the newest 50
+  const [retry, setRetry] = useState(0);
   const { t, lang: ui } = useT();
   // outcomes the bot writes (booked / answered / timeout); anything else shows as written
   const outcome = (o: string) => (["booked", "answered", "timeout"].includes(o) ? t(`out_${o}` as Key) : o);
@@ -48,10 +49,10 @@ function Calls() {
   }, [agentSlug]);
 
   const list = Array.isArray(calls) ? calls : [];
-  const open = list.find((c) => c.id === openId) ?? (extra?.id === openId ? extra : null);
+  const open = list.find((c) => c.id === openId) ?? (extra !== "error" && extra?.id === openId ? extra : null);
   useEffect(() => {
-    if (openId && Array.isArray(calls) && !calls.some((c) => c.id === openId)) getCall(openId).then(setExtra, () => {});
-  }, [openId, calls]);
+    if (openId && Array.isArray(calls) && !calls.some((c) => c.id === openId)) getCall(openId).then((c) => setExtra(c ?? "error"), () => setExtra("error"));
+  }, [openId, calls, retry]);
 
   const name = (slug: string) => agents.find((a) => a.id === slug)?.name || slug;
   const link = (id: string | null) => {
@@ -123,7 +124,11 @@ function Calls() {
             </SheetDescription>
           </SheetHeader>
           <div className="flex-1 overflow-y-auto px-4">
-            {!open ? (
+            {!open && extra === "error" ? (
+              <Notice alert title={t("callErr")} body={t("checkNet")}>
+                <Button variant="outline" className="mt-4" onClick={() => { setExtra(null); setRetry(retry + 1); }}>{t("retry")}</Button>
+              </Notice>
+            ) : !open ? (
               <Skeleton className="mt-4 h-24 bg-muted" />
             ) : open.transcript.length === 0 ? (
               <Notice title={t("nothingSaid")} body={t("nothingSaidBody")} />

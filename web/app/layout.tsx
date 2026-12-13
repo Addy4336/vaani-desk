@@ -10,7 +10,7 @@ const muktaVaani = Mukta_Vaani({ variable: "--font-body", subsets: ["gujarati", 
 const mukta = Mukta({ variable: "--font-deva", subsets: ["devanagari"], weight: ["400", "600"] });
 
 export const metadata: Metadata = {
-  title: "VaaniDesk · AI receptionist in Gujarati, Hindi and English",
+  title: { default: "VaaniDesk · AI receptionist in Gujarati, Hindi and English", template: "%s · VaaniDesk" },
   description: "Build a phone receptionist for your Ahmedabad business and talk to it in the browser.",
 };
 

@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { PageHeader } from "@/components/app-shell";
+import { Notice } from "@/components/notice";
 import { TestCallPanel } from "@/components/test-call-panel";
 import { getAgent, saveAgent } from "@/lib/agents-store";
 import { demoCall } from "@/lib/demo-call";
@@ -29,7 +30,7 @@ function Module({ title, action, children, open = true, onToggle }: { title: str
   return (
     <section className="mb-4 rounded-md border bg-card" aria-label={title}>
       <div className={`flex min-h-10 items-center justify-between px-4 py-2 ${open ? "border-b" : ""}`}>
-        <h3 className="label-caps text-primary [font-stretch:100%]">
+        <h3 tabIndex={-1} className="label-caps text-primary [font-stretch:100%]">
           {onToggle ? (
             <button type="button" aria-expanded={open} onClick={onToggle} className="flex items-center gap-1 rounded-sm uppercase">
               <ChevronDownIcon aria-hidden className={`size-4 transition-transform ${open ? "" : "-rotate-90"}`} />{title}
@@ -60,8 +61,11 @@ function stopPreviewOf(a: HTMLAudioElement | null) {
 
 export function Editor({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
-  const [agent, setAgent] = useState<AgentConfig | null | undefined>(undefined);
+  const [agent, setAgent] = useState<AgentConfig | null | undefined | "error">(undefined);
+  const [retry, setRetry] = useState(0);
   const [step, setStep] = useState(1);
+  const stepBody = useRef<HTMLDivElement>(null);
+  const firstStep = useRef(true);
   const [saved, setSaved] = useState<"idle" | "saved" | "saving" | "error">("idle");
   const { call, setCall, start, end, tapToHear } = useTestCall(slug);
   const [newSlot, setNewSlot] = useState("");
@@ -84,11 +88,17 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
       named.current = a?.name.trim() ?? "";
       namedLocal.current = { gu: a?.name_gu?.trim() ?? "", hi: a?.name_hi?.trim() ?? "" };
       if (a && new URLSearchParams(window.location.search).get("demo") === "1") { setCall(demoCall); setStep(2); }
-    });
-  }, [slug, setCall]);
+    }, () => setAgent("error"));
+  }, [slug, setCall, retry]);
+
+  // a new step replaces the form: move focus to its heading so keyboard and screen-reader users land on it
+  useEffect(() => {
+    if (firstStep.current) { firstStep.current = false; return; }
+    stepBody.current?.querySelector<HTMLElement>("h3")?.focus();
+  }, [step]);
 
   useEffect(() => {
-    if (!agent || !dirty.current) return;
+    if (!agent || agent === "error" || !dirty.current) return;
     setSaved("saving");
     const t = setTimeout(() => saveAgent(agent).then(() => setSaved("saved"), () => setSaved("error")), 600);
     return () => clearTimeout(t);
@@ -97,6 +107,17 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
   useEffect(() => () => stopPreviewOf(previewAudio.current), []);
 
   if (agent === undefined) return <EditorSkeleton />;
+  if (agent === "error")
+    return (
+      <>
+        <PageHeader title={t("navSetup")} />
+        <div className="max-w-lg md:px-6">
+          <Notice alert title={t("agentLoadErr")} body={t("checkNet")}>
+            <Button variant="outline" className="mt-4" onClick={() => { setAgent(undefined); setRetry(retry + 1); }}>{t("retry")}</Button>
+          </Notice>
+        </div>
+      </>
+    );
   if (agent === null)
     return (
       <>
@@ -137,7 +158,7 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
       const r = await fetch("/bot/api/say", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: agent!.greeting[l] ?? "", lang: l, voice: agent!.voice }),
+        body: JSON.stringify({ text: (agent as AgentConfig).greeting[l] ?? "", lang: l, voice: (agent as AgentConfig).voice }),
       });
       if (!r.ok) throw new Error(String(r.status));
       const url = URL.createObjectURL(await r.blob());
@@ -178,7 +199,7 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
         </span>
       </PageHeader>
       <div className="lg:grid lg:min-h-[calc(100dvh-80px)] lg:grid-cols-[1fr_minmax(360px,440px)]">
-        <div className="min-w-0 px-4 pb-28 pt-6 md:px-10 lg:border-r lg:pb-10">
+        <div ref={stepBody} className="min-w-0 px-4 pb-28 pt-6 md:px-10 lg:border-r lg:pb-10">
           <nav aria-label={t("setupSteps")} className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border sm:flex sm:w-fit">
             {steps.map((s, i) => {
               const n = i + 1, now = n === step, done = n < step;
