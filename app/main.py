@@ -3,7 +3,7 @@
 POST/GET /answer  -> Plivo asks what to do with a new call. We pick the tenant by dialled number,
                      run spend guards, and answer with <Stream> XML (or a polite spoken refusal).
 WS       /ws      -> Plivo audio stream, one Pipecat pipeline per call.
-GET      /health, /api/calls, /api/bookings, /dashboard (token protected).
+GET      /health, /api/calls, /api/bookings (Authorization: Bearer DASHBOARD_TOKEN), /dashboard (data-less page).
 """
 
 from __future__ import annotations
@@ -22,7 +22,8 @@ load_dotenv()
 from app import guard, plivo_xml, store  # noqa: E402
 from app.config import load_tenants, supabase_tenants, tenant_for_number  # noqa: E402
 
-app = FastAPI(title="VaaniDesk")
+dev = os.getenv("APP_ENV") == "dev"
+app = FastAPI(title="VaaniDesk", docs_url="/docs" if dev else None, redoc_url="/redoc" if dev else None, openapi_url="/openapi.json" if dev else None)
 tenants = load_tenants(os.getenv("TENANTS_FILE", "tenants.yaml"))  # fallback when Supabase is not configured
 XML = "application/xml"
 
@@ -58,6 +59,19 @@ async def _preload() -> None:
 
     await asyncio.to_thread(load)
     logger.info("preloaded: first call starts warm")
+
+
+def missing_config() -> list[str]:
+    """Env KEY NAMES (never values) a phone call needs but doesn't have."""
+    from app import services
+
+    return services.missing_env() + ([] if token_secret() else ["STREAM_TOKEN_SECRET or PLIVO_AUTH_TOKEN"])
+
+
+@app.on_event("startup")
+async def _check_env() -> None:
+    if missing := missing_config():
+        logger.error(f"missing env, phone calls will be refused: {', '.join(missing)}")
 
 
 if os.getenv("ENABLE_WEBRTC") == "1":
@@ -99,6 +113,9 @@ async def answer(request: Request):
             raise HTTPException(status_code=403, detail="invalid signature")
 
     to, caller, call_uuid = p.get("To", ""), p.get("From", ""), p.get("CallUUID", "")
+    if missing := missing_config():
+        logger.error(f"refused call {call_uuid}: missing env {', '.join(missing)}")
+        return Response(plivo_xml.speak_xml("This number is not in service. Thank you."), media_type=XML)
     tenant = tenant_for_number(await current_tenants(), to)
     if tenant is None:
         return Response(plivo_xml.speak_xml("This number is not in service. Thank you."), media_type=XML)
@@ -119,7 +136,8 @@ def token_secret() -> str:
 
 @app.websocket("/ws/{token}")
 async def ws(websocket: WebSocket, token: str):
-    claims = plivo_xml.read_token(token_secret(), token)
+    secret = token_secret()
+    claims = plivo_xml.read_token(secret, token) if secret else None  # an empty key would let anyone sign a token
     tenant = (await current_tenants()).get(claims["t"]) if claims else None
     if tenant is None:
         logger.warning("rejecting stream: bad or expired token")
@@ -140,8 +158,8 @@ async def ws(websocket: WebSocket, token: str):
 
 def _auth(request: Request) -> None:
     token = os.getenv("DASHBOARD_TOKEN", "")
-    given = request.query_params.get("token", "") or request.headers.get("x-dashboard-token", "")
-    if not token or not hmac.compare_digest(token, given):
+    given = request.headers.get("authorization", "").removeprefix("Bearer ")  # header only: a query-string token ends up in logs
+    if not token or not hmac.compare_digest(token.encode(), given.encode()):
         raise HTTPException(status_code=401, detail="unauthorized")
 
 
@@ -158,6 +176,6 @@ async def api_bookings(request: Request):
 
 
 @app.get("/dashboard", response_class=HTMLResponse)
-async def dashboard(request: Request):
-    _auth(request)
+async def dashboard():
+    # no data in the page itself: it reads the token from the URL fragment (never sent to servers) and calls the APIs with it
     return HTMLResponse((Path(__file__).parent / "dashboard.html").read_text(encoding="utf-8"))

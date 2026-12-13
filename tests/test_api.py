@@ -10,6 +10,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("VALIDATE_PLIVO_SIGNATURE", "0")
     monkeypatch.setenv("DASHBOARD_TOKEN", "tok")
     monkeypatch.setenv("PLIVO_AUTH_TOKEN", "secret")
+    monkeypatch.setenv("GROQ_API_KEY", "x")  # /answer refuses calls when provider keys are missing
+    monkeypatch.setenv("SARVAM_API_KEY", "x")
     import importlib
 
     from app import store
@@ -53,8 +55,8 @@ def test_ws_rejects_bad_token(client):
 
 def test_dashboard_needs_token(client):
     assert client.get("/api/calls").status_code == 401
-    assert client.get("/api/calls", headers={"x-dashboard-token": "tok"}).status_code == 200
-    assert client.get("/dashboard?token=tok").status_code == 200
+    assert client.get("/api/calls", headers={"Authorization": "Bearer tok"}).status_code == 200
+    assert client.get("/dashboard").status_code == 200  # the page holds no data; its API calls carry the token
 
 
 def test_webrtc_routes_only_when_enabled(client, monkeypatch):

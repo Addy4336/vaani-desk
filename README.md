@@ -9,7 +9,7 @@ Callers dial the business's own number; the agent answers FAQs and books appoint
 - **Code-enforced confirm gate:** the LLM can only *propose* a booking. Confirmation needs the hash-bound token AND a real caller turn after the proposal. Double-booking is blocked by a database unique constraint.
 - **Spend guard** for a prepaid balance: per-call time limit, per-caller daily limit, daily minute cap. Refusals happen before a stream opens.
 - **Security:** Plivo X-Plivo-Signature-V3 validation on /answer; the websocket path carries a signed, 120-second token, so /ws cannot be used directly; callers stored hashed (+ last 4 digits); dashboard behind a token; config text sanitised before entering the prompt.
-- **Dashboard** (`/dashboard?token=...`): calls, minutes, bookings, language mix.
+- **Dashboard** (`/dashboard#token=...`): calls, minutes, bookings, language mix.
 - Tests: `pytest` (38 tests). Docker + Render blueprint included.
 
 ## Status (honest)

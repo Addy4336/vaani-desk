@@ -1,4 +1,8 @@
+import os
+
 import pytest
+
+os.environ.setdefault("APP_ENV", "test")  # set before app.store is imported: outside dev/test it requires CALLER_HASH_SALT
 
 
 @pytest.fixture(autouse=True)
