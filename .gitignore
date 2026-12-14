@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/*.db
+data/*.jsonl
+data/models/
+data/voice_test/
+research_notes/
+reports/
+graphify-out/cache/
+.claude/settings.local.json
+.claude/worktrees/

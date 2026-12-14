@@ -1,0 +1,61 @@
+name: CI
+
+on: [push, pull_request]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  py:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      # Fake keys: the tests stub every provider, nothing is called or billed.
+      # The tiny-TTS tests need the ONNX voices in data/models/ (gitignored, downloaded by hand), so they run locally only.
+      - name: pytest
+        env:
+          SARVAM_API_KEY: fake
+          GROQ_API_KEY: fake
+          GEMINI_API_KEY: fake
+          DEEPGRAM_API_KEY: fake
+          AZURE_SPEECH_KEY: fake
+          PLIVO_AUTH_ID: fake
+          PLIVO_AUTH_TOKEN: fake
+        run: >-
+          pytest -q
+          --deselect tests/test_api.py::test_say_returns_wav_and_rejects_bad_input
+          --deselect tests/test_providers.py::test_tiny_tts_voice_comes_from_the_tenant_and_makes_audio
+          --deselect tests/test_providers.py::test_tiny_models_for_two_languages_keep_their_own_code
+          --deselect tests/test_providers.py::test_koyal_is_phone_only_opt_in_and_refuses_unwired_voices
+          --deselect tests/test_providers.py::test_tiny_tts_speaks_each_reply_with_the_model_of_its_script
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_dummy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      # PageProps / LayoutProps are generated route types; a clean checkout has none until typegen.
+      - run: npx next typegen && npx tsc --noEmit
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

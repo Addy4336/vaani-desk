@@ -1,0 +1,227 @@
+"""Browser test bench: SmallWebRTC offer endpoint + Pipecat's prebuilt test page, running the real bot.
+
+Off unless ENABLE_WEBRTC=1; ECHO=1 swaps the bot for a plain echo. The tenant comes from the offer's
+request_data.tenant_id (default: the first agent, from Supabase or tenants.yaml).
+Unauthenticated, so /api/offer and /api/say are rate limited per client IP, browser sessions are capped
+(MAX_WEB_SESSIONS) and pass the daily spend guard keyed "web:<ip>". See docs/SECURITY.md.
+"""
+
+import asyncio
+import io
+import os
+import time
+import uuid
+import wave
+from collections import deque
+from collections.abc import Awaitable, Callable
+
+from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+from loguru import logger
+
+from pipecat.frames.frames import InputAudioRawFrame, OutputAudioRawFrame
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.processors.frame_processor import FrameProcessor
+from pipecat.pipeline.worker import PipelineWorker
+from pipecat.transports.base_transport import TransportParams
+from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
+from pipecat.transports.smallwebrtc.request_handler import (
+    SmallWebRTCPatchRequest,
+    SmallWebRTCRequest,
+    SmallWebRTCRequestHandler,
+)
+from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+from pipecat.workers.runner import WorkerRunner
+
+from app import guard, services, store, tiny_tts
+from app.config import LANGS, Tenant
+from app.tiny_tts import VOICES
+
+WEB_SAMPLE_RATE = 16000
+active_sessions = 0  # browser sessions running now, capped by MAX_WEB_SESSIONS
+
+
+class HourlyLimit:
+    """shortcut: in-memory and per process (resets on restart, not shared between instances); move to Redis/Supabase when scaling out."""
+
+    max_keys = 10000  # addresses tracked at once; past this, new ones are refused so memory cannot grow without bound
+
+    def __init__(self, per_hour: int):
+        self.per_hour, self.hits = per_hour, {}
+
+    def allow(self, key: str, now: float | None = None) -> bool:
+        now = now or time.monotonic()
+        q = self.hits.pop(key, None)  # re-inserted below, so the dict stays in last-use order and idle keys sit at the front
+        while self.hits and not ((first := next(iter(self.hits.values()))) and first[-1] > now - 3600):
+            del self.hits[next(iter(self.hits))]
+        if q is None:
+            if len(self.hits) >= self.max_keys:
+                return False  # fail closed: refuse a new address rather than grow the table
+            q = deque()
+        self.hits[key] = q
+        while q and q[0] <= now - 3600:
+            q.popleft()
+        if len(q) >= self.per_hour:
+            return False
+        q.append(now)
+        return True
+
+
+def client_ip(request: Request) -> str:
+    """The socket peer, or X-Forwarded-For's last hop when TRUST_PROXY=1.
+
+    TRUST_PROXY=1 assumes exactly one trusted proxy in front: the last hop is the one it appended; earlier hops are client-controlled.
+    """
+    if os.getenv("TRUST_PROXY") == "1" and (fwd := request.headers.get("x-forwarded-for")):
+        return fwd.split(",")[-1].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def too_many(message: str) -> JSONResponse:
+    return JSONResponse({"error": "rate_limited", "detail": message}, status_code=429)
+
+
+class Echo(FrameProcessor):
+    """transport.output() only plays OutputAudioRawFrame, so turn caller audio into that."""
+
+    async def process_frame(self, frame, direction):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, InputAudioRawFrame):
+            frame = OutputAudioRawFrame(audio=frame.audio, sample_rate=frame.sample_rate, num_channels=frame.num_channels)
+        await self.push_frame(frame, direction)
+
+
+def _transport(connection: SmallWebRTCConnection) -> SmallWebRTCTransport:
+    return SmallWebRTCTransport(
+        webrtc_connection=connection, params=TransportParams(audio_in_enabled=True, audio_out_enabled=True)
+    )
+
+
+async def run_web(connection: SmallWebRTCConnection, tenant: Tenant, key: str = "web:unknown") -> None:
+    from app import bot  # late import: keeps the bot's heavy imports out of echo-only runs and tests
+
+    session = uuid.uuid4().hex
+    await bot.run_bot(_transport(connection), f"web-{session}", tenant, store.caller_hash(key), "web", WEB_SAMPLE_RATE)
+
+
+async def run_echo(connection: SmallWebRTCConnection, tenant: Tenant | None = None, key: str = "") -> None:
+    transport = _transport(connection)
+    worker = PipelineWorker(Pipeline([transport.input(), Echo(), transport.output()]))
+
+    @transport.event_handler("on_client_disconnected")
+    async def on_disconnected(transport, client):
+        await worker.cancel()
+
+    runner = WorkerRunner(handle_sigint=False)
+    await runner.add_workers(worker)
+    await runner.run()
+    logger.info("echo session ended")
+
+
+def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]]) -> None:
+    handler = SmallWebRTCRequestHandler()
+    offer_limit = HourlyLimit(int(os.getenv("OFFER_LIMIT_PER_HOUR", "6")))
+    say_limit = HourlyLimit(int(os.getenv("SAY_LIMIT_PER_HOUR", "60")))
+    max_sessions = int(os.getenv("MAX_WEB_SESSIONS", "3"))
+    tts_slots = asyncio.Semaphore(2)  # Tiny TTS renders on this server's CPU, which the live calls need too
+
+    # The prebuilt client calls /start, then posts its offer to /sessions/{id}/api/offer.
+    @app.post("/start")
+    async def start():
+        return {"sessionId": str(uuid.uuid4())}
+
+    @app.post("/api/offer")
+    @app.post("/sessions/{session_id}/api/offer")
+    async def offer(request: Request, background_tasks: BackgroundTasks, body: dict = Body(...), session_id: str | None = None):
+        global active_sessions
+        # the JS client sends requestData (camelCase); a typed body would drop it silently, so parse the way Pipecat's runner does
+        try:
+            offer_req = SmallWebRTCRequest.from_dict(body)
+        except TypeError:
+            raise HTTPException(status_code=400, detail="bad offer")
+        if offer_req.pc_id and offer_req.pc_id in handler._pcs_map:  # renegotiation of a live session: it already passed the checks and holds its slot
+            return await handler.handle_web_request(request=offer_req, webrtc_connection_callback=lambda c: asyncio.sleep(0))  # callback unused: the live connection is reused
+        ip = client_ip(request)
+        if not offer_limit.allow(ip):
+            return too_many("too many test calls from this address, try again in an hour")
+        data = offer_req.request_data or {}
+        wanted = data.get("tenant_id") if isinstance(data, dict) else None
+        tenants = await get_tenants()
+        tenant = tenants.get(wanted) if wanted else next(iter(tenants.values()))
+        if tenant is None:
+            raise HTTPException(status_code=404, detail="unknown tenant")
+        run = run_echo if os.getenv("ECHO") == "1" else run_web
+        missing = [] if run is run_echo else services.missing_env()
+        if missing:
+            raise HTTPException(status_code=503, detail=f"missing in .env: {', '.join(missing)}")
+        key = f"web:{ip}"
+        allowed, reason = guard.check(key)
+        if not allowed:
+            return too_many(f"daily call limit reached ({reason}), try again tomorrow")
+        if active_sessions >= max_sessions:
+            return too_many("all test lines are busy, try again in a few minutes")
+
+        async def session(connection: SmallWebRTCConnection):
+            global active_sessions
+            try:
+                await run(connection, tenant, key)
+            finally:
+                active_sessions -= 1
+
+        started = False
+        opened = None
+
+        async def on_connection(connection: SmallWebRTCConnection):
+            nonlocal started, opened
+            started = True
+            opened = connection
+            background_tasks.add_task(session, connection)
+
+        active_sessions += 1  # taken before the await, so parallel offers cannot all pass the check
+        try:
+            return await handler.handle_web_request(request=offer_req, webrtc_connection_callback=on_connection)
+        except BaseException:
+            started = False  # the session task only runs with a response, so a failed offer never starts it even after the callback
+            if opened:  # Pipecat's handler neither closes nor tracks a connection whose offer failed, so its peer connection would stay open
+                try:
+                    await opened.disconnect()
+                except Exception:
+                    logger.exception("failed offer: could not close its peer connection")
+            raise
+        finally:
+            if not started:  # failed: nothing new to hold
+                active_sessions -= 1
+
+    @app.post("/api/say")
+    async def say(request: Request, body: dict = Body(...)):
+        if not say_limit.allow(client_ip(request)):
+            return too_many("too many voice previews from this address, try again later")
+        text, lang, voice = body.get("text"), body.get("lang"), body.get("voice")
+        text = text.strip() if isinstance(text, str) else ""
+        if not 1 <= len(text) <= 300 or lang not in LANGS or voice not in VOICES:
+            raise HTTPException(status_code=400, detail="text 1-300 chars, lang gu|hi|en, voice male|female")
+        if tts_slots.locked():
+            return too_many("voice previews are busy, try again in a moment")
+        async with tts_slots:
+            try:
+                tts = await asyncio.to_thread(tiny_tts._load, lang)
+            except ValueError:
+                raise HTTPException(status_code=503, detail=f"no Tiny TTS model installed for {lang}")
+            pcm = await asyncio.to_thread(tiny_tts._render, tts, voice, tiny_tts._SPEAKABLE.sub("", tiny_tts._DIRECTIONS.sub("", text)))
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(tts.sample_rate)
+            w.writeframes(pcm)
+        return Response(buf.getvalue(), media_type="audio/wav")
+
+    @app.patch("/api/offer")
+    @app.patch("/sessions/{session_id}/api/offer")
+    async def ice_candidate(request: SmallWebRTCPatchRequest, session_id: str | None = None):
+        await handler.handle_patch_request(request)
+        return {"status": "success"}
+
+    from pipecat_ai_prebuilt.frontend import PipecatPrebuiltUI
+
+    app.mount("/client", PipecatPrebuiltUI)

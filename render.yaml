@@ -1,0 +1,23 @@
+# Render blueprint. Secrets are entered in the dashboard (sync: false), never stored here.
+services:
+  - type: web
+    name: vaani-desk
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - {key: PLIVO_AUTH_ID, sync: false}
+      - {key: PLIVO_AUTH_TOKEN, sync: false}
+      - {key: SARVAM_API_KEY, sync: false}
+      - {key: GROQ_API_KEY, sync: false}
+      - {key: DASHBOARD_TOKEN, sync: false}
+      - {key: CALLER_HASH_SALT, generateValue: true}
+      - {key: STREAM_TOKEN_SECRET, generateValue: true}
+      - {key: TRUST_PROXY, value: "1"}
+      - {key: PUBLIC_BASE_URL, sync: false}
+      - {key: VALIDATE_PLIVO_SIGNATURE, value: "1"}
+      - {key: MAX_CALL_SECONDS, value: "150"}
+      - {key: MAX_CALLS_PER_CALLER_PER_DAY, value: "3"}
+      - {key: DAILY_MINUTES_CAP, value: "40"}
+      - {key: DAILY_WEB_MINUTES_CAP, value: "20"}
