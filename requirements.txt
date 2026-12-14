@@ -1,4 +1,4 @@
-pipecat-ai[websocket,silero,groq,sarvam,runner,webrtc,azure]==1.12.0
+pipecat-ai[websocket,silero,groq,sarvam,runner,webrtc,azure,deepgram,google]==1.12.0
 plivo>=4.50
 pyyaml>=6.0
 python-dotenv>=1.0
