@@ -15,10 +15,11 @@ export async function proxy(request: NextRequest) {
     },
   });
   const { data } = await supabase.auth.getUser();
-  const onLogin = request.nextUrl.pathname === "/login";
-  if (request.nextUrl.pathname === "/auth/callback" || request.nextUrl.pathname === "/try") return response; // /try: public demo
+  const path = request.nextUrl.pathname;
+  const onLogin = path === "/login";
+  if (path === "/" || path === "/auth/callback" || path === "/try") return response; // / and /try: public landing and demo
   if (!data.user && !onLogin) return NextResponse.redirect(new URL("/login", request.url));
-  if (data.user && onLogin) return NextResponse.redirect(new URL("/", request.url));
+  if (data.user && onLogin) return NextResponse.redirect(new URL("/agents", request.url));
   return response;
 }
 

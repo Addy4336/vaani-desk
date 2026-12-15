@@ -30,7 +30,7 @@ function Rail({ agent, onNavigate }: { agent: AgentConfig | null | undefined; on
   return (
     <div className="flex h-full flex-col pb-16 pt-7 text-rail-foreground">
       <div className="px-6 pb-7">
-        <Link href="/" className="font-heading text-[26px] font-extrabold leading-none [font-stretch:80%]" onClick={onNavigate}>
+        <Link href="/agents" className="font-heading text-[26px] font-extrabold leading-none [font-stretch:80%]" onClick={onNavigate}>
           VaaniDesk
         </Link>
         <p className="mt-1.5 text-xs opacity-80">{t("tagline")}</p>
@@ -127,7 +127,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Rail agent={agent} />
       </aside>
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b-4 border-turmeric bg-rail px-4 text-rail-foreground md:hidden">
-        <Link href="/" className="font-heading text-[22px] font-extrabold [font-stretch:80%]">VaaniDesk</Link>
+        <Link href="/agents" className="font-heading text-[22px] font-extrabold [font-stretch:80%]">VaaniDesk</Link>
         <div className="flex items-center gap-2">
         <LangSwitch />
         <Sheet open={open} onOpenChange={setOpen}>
