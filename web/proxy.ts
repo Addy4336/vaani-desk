@@ -17,7 +17,7 @@ export async function proxy(request: NextRequest) {
   const { data } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
   const onLogin = path === "/login";
-  if (path === "/" || path === "/auth/callback" || path === "/try") return response; // / and /try: public landing and demo
+  if (path === "/" || path === "/auth/callback" || path === "/try" || path === "/api/bot-status") return response; // public landing, demo and its bot check
   if (!data.user && !onLogin) return NextResponse.redirect(new URL("/login", request.url));
   if (data.user && onLogin) return NextResponse.redirect(new URL("/agents", request.url));
   return response;

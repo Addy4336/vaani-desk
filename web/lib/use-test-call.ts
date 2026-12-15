@@ -14,10 +14,9 @@ export const idleCall: Call = { state: "idle", seconds: 0, transcript: [] };
 export function useBotStatus() {
   const [bot, setBot] = useState<"checking" | "up" | "down">("checking");
   const probe = useCallback(() => {
-    fetch("/bot/health", { cache: "no-store", signal: AbortSignal.timeout(3000) }).then(
-      (r) => setBot(r.ok ? "up" : "down"),
-      () => setBot("down"),
-    );
+    fetch("/api/bot-status", { cache: "no-store", signal: AbortSignal.timeout(4000) })
+      .then((r) => r.json() as Promise<{ up: boolean }>)
+      .then((j) => setBot(j.up ? "up" : "down"), () => setBot("down"));
   }, []);
   useEffect(probe, [probe]);
   return { bot, recheck: () => { setBot("checking"); probe(); } };

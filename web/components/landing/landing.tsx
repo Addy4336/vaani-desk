@@ -59,6 +59,7 @@ export function Landing() {
                 </Link>
               </div>
               <p className="mt-3 text-sm opacity-85">{t("l_ctaNote")}</p>
+              <p className="mt-4 max-w-[60ch] border-l-2 border-turmeric pl-3 text-sm leading-relaxed opacity-90">{t("l_status")}</p>
             </div>
             <SampleCall />
           </div>
