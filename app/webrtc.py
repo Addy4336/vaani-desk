@@ -24,6 +24,7 @@ from pipecat.pipeline.pipeline import Pipeline
 from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.transports.base_transport import TransportParams
+from pipecat.transports.smallwebrtc import request_handler
 from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
 from pipecat.transports.smallwebrtc.request_handler import (
     SmallWebRTCPatchRequest,
@@ -89,6 +90,20 @@ class Echo(FrameProcessor):
         if isinstance(frame, InputAudioRawFrame):
             frame = OutputAudioRawFrame(audio=frame.audio, sample_rate=frame.sample_rate, num_channels=frame.num_channels)
         await self.push_frame(frame, direction)
+
+
+class _ClosingConnection(SmallWebRTCConnection):
+    """Pipecat's handler builds the connection and calls initialize() before our callback, so a bad offer leaks it; close it here."""
+
+    async def initialize(self, sdp: str, type: str):
+        try:
+            await super().initialize(sdp, type)
+        except BaseException:
+            await self._close()
+            raise
+
+
+request_handler.SmallWebRTCConnection = _ClosingConnection  # the handler looks the class up by this name
 
 
 def _transport(connection: SmallWebRTCConnection) -> SmallWebRTCTransport:
@@ -182,7 +197,7 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
             return await handler.handle_web_request(request=offer_req, webrtc_connection_callback=on_connection)
         except BaseException:
             started = False  # the session task only runs with a response, so a failed offer never starts it even after the callback
-            if opened:  # Pipecat's handler neither closes nor tracks a connection whose offer failed, so its peer connection would stay open
+            if opened:  # failed after the callback (no answer): Pipecat's handler neither closes nor tracks it; a failure inside initialize() is closed by _ClosingConnection
                 try:
                     await opened.disconnect()
                 except Exception:
