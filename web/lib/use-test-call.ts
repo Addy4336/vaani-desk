@@ -1,15 +1,27 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PipecatClient } from "@pipecat-ai/client-js";
 import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
 import type { Lang } from "./agent";
 import type { TestCallProps } from "@/components/test-call-panel";
+import { offerError } from "./call-errors";
 
 type Call = Pick<TestCallProps, "state" | "seconds" | "transcript" | "booking" | "error" | "needsTap">;
 export const idleCall: Call = { state: "idle", seconds: 0, transcript: [] };
-// error codes; the panel shows them in the interface language
-const micBlocked = "mic", cantStart = "start";
+
+// Is the voice bot up? It often is not (no paid host yet), so the demo checks before offering the call button.
+export function useBotStatus() {
+  const [bot, setBot] = useState<"checking" | "up" | "down">("checking");
+  const probe = useCallback(() => {
+    fetch("/bot/health", { cache: "no-store", signal: AbortSignal.timeout(3000) }).then(
+      (r) => setBot(r.ok ? "up" : "down"),
+      () => setBot("down"),
+    );
+  }, []);
+  useEffect(probe, [probe]);
+  return { bot, recheck: () => { setBot("checking"); probe(); } };
+}
 
 // The chip shows the script the line is written in; the bot replies in the caller's language and script.
 export function langOf(text: string): Lang {
@@ -45,7 +57,7 @@ export function useTestCall(slug: string) {
       s.getTracks().forEach((t) => t.stop());
     } catch (e) {
       const name = e instanceof DOMException ? e.name : "";
-      setCall((c) => ({ ...c, state: "error", error: name === "NotAllowedError" || name === "NotFoundError" ? micBlocked : cantStart }));
+      setCall((c) => ({ ...c, state: "error", error: name === "NotAllowedError" || name === "NotFoundError" ? "mic" : "start" }));
       return;
     }
     const pc = new PipecatClient({
@@ -69,10 +81,10 @@ export function useTestCall(slug: string) {
       },
     });
     client.current = pc;
-    // still not on the call after 15 s (offer stuck, or the bot never got ready): say so and hang up
+    // still not on the call after 15 s (offer stuck, or audio never connected, e.g. ICE blocked): say so and hang up
     const timer = setTimeout(() => {
       if (client.current !== pc || ["ready", "disconnecting", "disconnected", "error"].includes(pc.state)) return;
-      setCall((c) => ({ ...c, state: "error", error: cantStart }));
+      setCall((c) => ({ ...c, state: "error", error: "network" }));
       void pc.disconnect().catch(() => {});
     }, 15000);
     try {
@@ -80,7 +92,10 @@ export function useTestCall(slug: string) {
     } catch (e) {
       clearTimeout(timer);
       const msg = e instanceof Error ? e.message : String(e);
-      setCall((c) => ({ ...c, state: "error", error: /permission|notallowed|denied/i.test(msg) ? micBlocked : cantStart }));
+      // a refused offer rejects with the fetch Response itself, or a TransportStartError carrying it as cause
+      const res = [e, (e as { cause?: unknown })?.cause].find((x): x is Response => x instanceof Response);
+      const detail = res ? await res.json().then((b) => String(b?.detail ?? ""), () => "") : "";
+      setCall((c) => ({ ...c, state: "error", error: /permission|notallowed|denied/i.test(msg) ? "mic" : offerError(res?.status, detail) }));
       await pc.disconnect().catch(() => {});
     }
   }

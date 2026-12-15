@@ -1,0 +1,11 @@
+// Why a browser test call failed; the panel shows each as a short message in the interface language.
+export type CallError = "mic" | "start" | "rate" | "daily" | "busy" | "offline" | "network";
+
+// Maps an /api/offer refusal (app/webrtc.py) to a message. status undefined: the request never got an answer.
+// 429 covers three limits, told apart only by the detail text: per-hour offers, the daily spend guard, all lines busy.
+export function offerError(status: number | undefined, detail = ""): CallError {
+  if (status === undefined) return "network";
+  if (status === 429) return /busy/i.test(detail) ? "busy" : /daily/i.test(detail) ? "daily" : "rate";
+  if (status >= 500) return "offline"; // 503 = bot not configured; 500/502/504 = the proxy could not reach it
+  return "start";
+}
