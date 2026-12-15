@@ -33,9 +33,9 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/SECURITY.md](docs
 | --- | --- |
 | Telephony | Plivo audio streaming (Indian number, mu-law 8 kHz) |
 | Voice pipeline | Pipecat (Python), Silero VAD, FastAPI |
-| Speech-to-text | Configurable: Deepgram Nova-3, Sarvam saaras:v3, Google, or Azure (`app/services.py`) |
-| LLM | Groq (`openai/gpt-oss-120b` by default) or Gemini, with tool calls for slots and bookings |
-| Text-to-speech | Configurable: Indic Tiny TTS (open source, on the server's CPU), Plivo Koyal (phone only), Sarvam bulbul:v3, Google or Azure |
+| Speech-to-text | Deepgram Nova-3 in the running setup; Sarvam saaras:v3, Google or Azure are one setting away (`app/services.py`) |
+| LLM | Gemini `gemini-3.5-flash-lite` in the running setup (Groq `openai/gpt-oss-120b` also supported), with tool calls for slots and bookings |
+| Text-to-speech | Indic Tiny TTS in the running setup (open source, on the server's CPU), Plivo Koyal (phone only), Sarvam bulbul:v3, Google or Azure |
 | Browser calls | Pipecat SmallWebRTC, proxied through the Next.js app at `/bot` |
 | Web app | Next.js 16, React 19, shadcn/ui, Supabase Auth |
 | Data | Supabase Postgres with RLS; local SQLite for the spend guard and call log |
@@ -74,4 +74,4 @@ GitHub Actions on every push and pull request (`.github/workflows/ci.yml`):
 
 ## Credits
 - Voice: [Indic Tiny TTS](https://huggingface.co/sulabhkatiyar/indic-tiny-tts-gujarati) by sulabhkatiyar (CC-BY-4.0), trained on the AI4Bharat Rasa dataset (CC-BY-4.0).
-- Speech recognition: Deepgram Nova-3 (default dev setup), Azure Speech, or Sarvam saaras.
+- Speech recognition: Deepgram Nova-3 (running setup); Azure Speech and Sarvam saaras are supported.
