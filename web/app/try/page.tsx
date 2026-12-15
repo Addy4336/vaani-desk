@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowRightIcon } from "lucide-react";
 import { TestCallPanel } from "@/components/test-call-panel";
-import { useTestCall } from "@/lib/use-test-call";
+import { useBotStatus, useTestCall } from "@/lib/use-test-call";
 import { LangSwitch } from "@/components/lang-switch";
 import { useT } from "@/lib/i18n";
 
@@ -28,6 +28,7 @@ const sample = [
 
 export default function TryPage() {
   const { call, start, end, tapToHear } = useTestCall("dr_shah_dental");
+  const { bot, recheck } = useBotStatus();
   const { t } = useT();
 
   return (
@@ -56,7 +57,7 @@ export default function TryPage() {
         </div>
 
         <div className="lg:sticky lg:top-14 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[min(640px,calc(100dvh-7rem))]">
-          <TestCallPanel {...call} voiceLabel={t("demoVoice")} onStart={() => void start()} onEnd={() => void end()} onTapToHear={() => void tapToHear()} />
+          <TestCallPanel {...call} voiceLabel={t("demoVoice")} onStart={() => void start()} onEnd={() => void end()} onTapToHear={() => void tapToHear()} bot={bot} onRecheck={recheck} />
         </div>
 
         <div className="max-w-prose">
