@@ -94,7 +94,7 @@ export function useTestCall(slug: string) {
       const msg = e instanceof Error ? e.message : String(e);
       // a refused offer rejects with the fetch Response itself, or a TransportStartError carrying it as cause
       const res = [e, (e as { cause?: unknown })?.cause].find((x): x is Response => x instanceof Response);
-      const detail = res ? await res.json().then((b) => String(b?.detail ?? ""), () => "") : "";
+      const detail = res ? await res.json().then((b) => String(b?.reason ?? b?.detail ?? ""), () => "") : "";
       setCall((c) => ({ ...c, state: "error", error: /permission|notallowed|denied/i.test(msg) ? "mic" : offerError(res?.status, detail) }));
       await pc.disconnect().catch(() => {});
     }

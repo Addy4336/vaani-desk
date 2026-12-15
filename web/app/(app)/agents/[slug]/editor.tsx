@@ -166,7 +166,7 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
         body: JSON.stringify({ text: (agent as AgentConfig).greeting[l] ?? "", lang: l, voice: (agent as AgentConfig).voice }),
       });
       if (!r.ok) {
-        throw offerError(r.status, await r.json().then((j: { detail?: string }) => j.detail, () => ""));
+        throw offerError(r.status, await r.json().then((j: { reason?: string; detail?: string }) => j.reason ?? j.detail, () => ""));
       }
       const url = URL.createObjectURL(await r.blob());
       if (previewAudio.current !== me) return URL.revokeObjectURL(url); // another preview started meanwhile

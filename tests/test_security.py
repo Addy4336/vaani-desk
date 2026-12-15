@@ -248,3 +248,11 @@ def test_malformed_offer_closes_the_peer_connection_inside_the_real_handler(web,
 
     r = TestClient(main.app, raise_server_exceptions=False).post("/api/offer", json={"sdp": "v=0\r\nm=audio\r\n", "type": "offer"})  # aiortc accepts the literal "garbage" (200), but rejects a broken media line
     assert r.status_code == 500 and len(closed) == 1  # initialize() failed before our callback ran
+
+
+def test_429_replies_carry_a_stable_reason_for_the_web_app(web, monkeypatch):
+    # the web app (web/lib/call-errors.ts) reads `reason`, not the human detail text
+    from app.webrtc import too_many
+    import json
+    assert json.loads(too_many("x").body)["reason"] == "rate"
+    assert json.loads(too_many("x", "busy").body)["reason"] == "busy"

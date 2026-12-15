@@ -78,8 +78,9 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def too_many(message: str) -> JSONResponse:
-    return JSONResponse({"error": "rate_limited", "detail": message}, status_code=429)
+def too_many(message: str, reason: str = "rate") -> JSONResponse:
+    # reason ("rate" | "daily" | "busy") is the stable field the web app reads; detail is for people
+    return JSONResponse({"error": "rate_limited", "reason": reason, "detail": message}, status_code=429)
 
 
 class Echo(FrameProcessor):
@@ -172,9 +173,9 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
         key = f"web:{ip}"
         allowed, reason = guard.check(key)
         if not allowed:
-            return too_many(f"daily call limit reached ({reason}), try again tomorrow")
+            return too_many(f"daily call limit reached ({reason}), try again tomorrow", "daily")
         if active_sessions >= max_sessions:
-            return too_many("all test lines are busy, try again in a few minutes")
+            return too_many("all test lines are busy, try again in a few minutes", "busy")
 
         async def session(connection: SmallWebRTCConnection):
             global active_sessions
@@ -216,7 +217,7 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
         if not 1 <= len(text) <= 300 or lang not in LANGS or voice not in VOICES:
             raise HTTPException(status_code=400, detail="text 1-300 chars, lang gu|hi|en, voice male|female")
         if tts_slots.locked():
-            return too_many("voice previews are busy, try again in a moment")
+            return too_many("voice previews are busy, try again in a moment", "busy")
         async with tts_slots:
             try:
                 tts = await asyncio.to_thread(tiny_tts._load, lang)
