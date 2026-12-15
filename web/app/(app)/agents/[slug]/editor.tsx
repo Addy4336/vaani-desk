@@ -15,10 +15,13 @@ import { Notice } from "@/components/notice";
 import { TestCallPanel } from "@/components/test-call-panel";
 import { getAgent, saveAgent } from "@/lib/agents-store";
 import { demoCall } from "@/lib/demo-call";
-import { offerError } from "@/lib/call-errors";
+import { offerError, type CallError } from "@/lib/call-errors";
 import { useBotStatus, useTestCall } from "@/lib/use-test-call";
 import { renameGreetings, type AgentConfig, type Lang } from "@/lib/agent";
-import { useT } from "@/lib/i18n";
+import { useT, type Key } from "@/lib/i18n";
+
+// a refused voice preview: rate/daily/busy/offline/network reuse the test-call messages; anything else is a plain "preview unavailable"
+const PREVIEW_ERR: Record<CallError, Key> = { rate: "ce_rate", daily: "ce_daily", busy: "ce_busy", offline: "ce_offline", network: "ce_network", mic: "previewErr", start: "previewErr" };
 
 const steps = ["step1", "step2", "step3", "step4"] as const;
 // Service cells wrap long names (textareas) but stay one line of data: Enter does not add a line break.
@@ -76,7 +79,7 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
   const namedLocal = useRef({ gu: "", hi: "" }); // same for the Gujarati / Hindi letters names
   const [faqOpen, setFaqOpen] = useState(false);
   const previewAudio = useRef<HTMLAudioElement | null>(null);
-  const [preview, setPreview] = useState<{ lang: Lang; status: "loading" | "playing" | "error"; err?: "busy" | "offline" } | null>(null);
+  const [preview, setPreview] = useState<{ lang: Lang; status: "loading" | "playing" | "error"; err?: CallError } | null>(null);
   const { t } = useT();
 
   function stopPreview() {
@@ -163,8 +166,7 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
         body: JSON.stringify({ text: (agent as AgentConfig).greeting[l] ?? "", lang: l, voice: (agent as AgentConfig).voice }),
       });
       if (!r.ok) {
-        const e = offerError(r.status, await r.json().then((j: { detail?: string }) => j.detail, () => ""));
-        throw e === "busy" ? e : "offline"; // only busy has its own message here; any other refusal reads as offline
+        throw offerError(r.status, await r.json().then((j: { detail?: string }) => j.detail, () => ""));
       }
       const url = URL.createObjectURL(await r.blob());
       if (previewAudio.current !== me) return URL.revokeObjectURL(url); // another preview started meanwhile
@@ -173,7 +175,7 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
       setPreview({ lang: l, status: "playing" });
       await me.play();
     } catch (e) {
-      if (previewAudio.current === me) setPreview({ lang: l, status: "error", err: e === "busy" ? "busy" : "offline" });
+      if (previewAudio.current === me) setPreview({ lang: l, status: "error", err: typeof e === "string" ? (e as CallError) : "network" });
     }
   }
   const setService = (i: number, patch: Partial<AgentConfig["services"][number]>) =>
@@ -329,7 +331,7 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
                           : preview?.lang === l && preview.status === "loading" ? <><span aria-hidden className="size-3.5 animate-spin rounded-full border-2 border-current/30 border-t-current" /> {t("loading")}</>
                           : <><Volume2Icon /> {t("hear")}</>}
                       </Button>
-                      {preview?.lang === l && preview.status === "error" && <span role="status" className="text-xs text-muted-foreground">{t(preview.err === "busy" ? "ce_busy" : "ce_offline")}</span>}
+                      {preview?.lang === l && preview.status === "error" && <span role="status" className="text-xs text-muted-foreground">{t(PREVIEW_ERR[preview.err ?? "start"])}</span>}
                     </div>
                     {l !== "en" && !(l === "gu" ? agent.name_gu : agent.name_hi)?.trim() && /[A-Za-z]/.test(agent.name) && agent.name.trim() && agent.greeting[l]?.includes(agent.name.trim()) && (
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sm border-l-4 border-turmeric bg-muted px-3 py-2 text-sm">
