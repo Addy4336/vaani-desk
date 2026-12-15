@@ -231,3 +231,20 @@ def test_good_offer_leaves_its_connection_open_for_the_session(web, monkeypatch)
     c = _fake_handler_app(web, monkeypatch, fail=False)
     assert c.post("/api/offer", json={"sdp": "s", "type": "offer"}).status_code == 200
     assert c.conns == []
+
+
+def test_malformed_offer_closes_the_peer_connection_inside_the_real_handler(web, monkeypatch):
+    from aiortc import RTCPeerConnection
+
+    closed = []
+    real_close = RTCPeerConnection.close
+
+    async def spy(self):
+        closed.append(self)
+        await real_close(self)
+
+    monkeypatch.setattr(RTCPeerConnection, "close", spy)
+    import app.main as main  # the web fixture already set the bench env and mounted the real Pipecat handler
+
+    r = TestClient(main.app, raise_server_exceptions=False).post("/api/offer", json={"sdp": "v=0\r\nm=audio\r\n", "type": "offer"})  # aiortc accepts the literal "garbage" (200), but rejects a broken media line
+    assert r.status_code == 500 and len(closed) == 1  # initialize() failed before our callback ran
