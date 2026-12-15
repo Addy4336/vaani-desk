@@ -100,7 +100,10 @@ class _ClosingConnection(SmallWebRTCConnection):
         try:
             await super().initialize(sdp, type)
         except BaseException:
-            await self._close()
+            try:
+                await self._close()
+            except Exception:
+                logger.exception("closing a failed offer's connection")  # keep the original error as the one raised
             raise
 
 

@@ -36,7 +36,8 @@ class ConfirmGate:
 
     def propose(self, details: dict) -> str:
         token = details_hash(details)
-        self.pending = Pending(dict(details), token, self.user_turns)
+        with self._lock:  # a confirm running in a worker thread must not clear a newer proposal
+            self.pending = Pending(dict(details), token, self.user_turns)
         return token
 
     def confirm(self, token: str) -> tuple[bool, str, dict | None]:
