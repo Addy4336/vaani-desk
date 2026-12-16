@@ -50,7 +50,7 @@ function LoginForm() {
       setError("err_code");
       return setTimeout(() => codeInput.current?.focus()); // after the input is re-enabled
     }
-    router.replace("/");
+    router.replace("/agents");
     router.refresh();
   }
 

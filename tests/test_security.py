@@ -34,7 +34,7 @@ def test_concurrent_web_sessions_capped_and_released(web, monkeypatch):
     assert r.status_code == 200 and webrtc.active_sessions == 0  # the finished session gave its slot back
     monkeypatch.setattr(webrtc, "active_sessions", 3)
     r, calls = web()
-    assert r.status_code == 429 and "busy" in r.text and len(calls) == 1
+    assert r.status_code == 429 and r.json()["reason"] == "busy" and len(calls) == 1
 
 
 def test_web_session_respects_daily_spend_guard(web):
@@ -43,7 +43,7 @@ def test_web_session_respects_daily_spend_guard(web):
     for i in range(3):
         store.start_call(f"w{i}", "t", store.caller_hash("web:testclient"), "web")
     r, calls = web()
-    assert r.status_code == 429 and calls == []
+    assert r.status_code == 429 and r.json()["reason"] == "daily" and calls == []
 
 
 def test_say_rate_limited(web, monkeypatch):
@@ -231,3 +231,21 @@ def test_good_offer_leaves_its_connection_open_for_the_session(web, monkeypatch)
     c = _fake_handler_app(web, monkeypatch, fail=False)
     assert c.post("/api/offer", json={"sdp": "s", "type": "offer"}).status_code == 200
     assert c.conns == []
+
+
+def test_malformed_offer_closes_the_peer_connection_inside_the_real_handler(web, monkeypatch):
+    from aiortc import RTCPeerConnection
+
+    closed = []
+    real_close = RTCPeerConnection.close
+
+    async def spy(self):
+        closed.append(self)
+        await real_close(self)
+
+    monkeypatch.setattr(RTCPeerConnection, "close", spy)
+    import app.main as main  # the web fixture already set the bench env and mounted the real Pipecat handler
+
+    r = TestClient(main.app, raise_server_exceptions=False).post("/api/offer", json={"sdp": "v=0\r\nm=audio\r\n", "type": "offer"})  # aiortc accepts the literal "garbage" (200), but rejects a broken media line
+    assert r.status_code == 500 and len(closed) == 1  # initialize() failed before our callback ran
+

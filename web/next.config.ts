@@ -31,8 +31,10 @@ const nextConfig: NextConfig = {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
   // The browser test call goes through this app to the voice bot, so the bot needs no CORS and its address stays server-side.
+  // Read at build time. Unset outside dev means no rewrite, so /bot/* is a fast 404 the UI shows as "bot offline".
   async rewrites() {
-    return [{ source: "/bot/:path*", destination: `${process.env.BOT_URL ?? "http://localhost:8000"}/:path*` }];
+    const bot = process.env.BOT_URL || (process.env.NODE_ENV === "development" ? "http://localhost:8000" : "");
+    return bot ? [{ source: "/bot/:path*", destination: `${bot}/:path*` }] : [];
   },
   partialPrefetching: true,
   turbopack: {

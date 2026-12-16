@@ -1,15 +1,6 @@
-"use client";
+import { Landing } from "@/components/landing/landing";
 
-import { useRouter } from "next/navigation";
-import { useEffect } from "react";
-import { listAgents } from "@/lib/agents-store";
-import { useT } from "@/lib/i18n";
-
+// Public landing page for visitors who open the URL cold; the app itself starts at /agents.
 export default function Home() {
-  const router = useRouter();
-  const { t } = useT();
-  useEffect(() => {
-    listAgents().then((list) => router.replace(list.length ? `/agents/${list[0].id}` : "/agents/new"));
-  }, [router]);
-  return <p className="p-10 text-muted-foreground" role="status">{t("opening")}</p>;
+  return <Landing />;
 }

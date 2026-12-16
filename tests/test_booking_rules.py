@@ -177,3 +177,46 @@ def test_the_call_is_still_logged_when_saving_its_end_raises(monkeypatch, tenant
 
     _drive_bot(monkeypatch, tenant, tmp_path, quick)
     assert logged[-1]["outcome"] == "answered" and "seconds" in logged[-1]  # the final record still went out
+
+
+def test_confirm_refuses_when_the_day_rolled_past_midnight_while_the_caller_was_deciding(tenant, tmp_path):
+    from dataclasses import replace
+
+    t = replace(tenant, slots=("23:59",))
+    now, db, g = [datetime(2026, 12, 13, 23, 58)], str(tmp_path / "t.db"), ConfirmGate()
+    tools = BookingTools(t, "c1", g, db, clock=lambda tz: now[0].replace(tzinfo=tz))
+    r = tools.propose("Ravi", "Root canal", "23:59", "2026-12-13")
+    assert r["ok"]
+    g.note_user_turn()
+    now[0] = datetime(2026, 12, 14, 0, 1)  # new day: the time 23:59 is "ahead" of 00:01, so only the day check catches it
+    assert tools.confirm(r["token"])["error"] == "slot_passed"
+    assert "23:59" in store.free_slots(t.slots, t.id, "2026-12-13", db)  # nothing was booked
+
+
+def test_two_concurrent_confirms_of_one_token_give_one_success_not_slot_taken(tenant, tmp_path):
+    class Racy(ConfirmGate):
+        """Parks both threads between the token check and the spend, the window a missing lock leaves open."""
+
+        barrier = threading.Barrier(2)
+
+        @property
+        def user_turns(self):
+            try:
+                self.barrier.wait(0.5)  # with the lock the second thread is blocked outside, so this one times out and goes on
+            except threading.BrokenBarrierError:
+                pass
+            return self._turns
+
+        @user_turns.setter
+        def user_turns(self, v):
+            self._turns = v
+
+    g, db, out = Racy(), str(tmp_path / "t.db"), []
+    tools = BookingTools(tenant, "c1", g, db, clock=frozen(2026, 12, 13, 9, 0))
+    r = tools.propose("Ravi", "Root canal", "17:00", "2026-12-13")
+    g.note_user_turn()  # note_user_turn reads the property too: re-arm the barrier for the two confirms
+    g.barrier = threading.Barrier(2)
+    threads = [threading.Thread(target=lambda: out.append(tools.confirm(r["token"]))) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sorted(o.get("error", "ok") for o in out) == ["nothing_to_confirm", "ok"]

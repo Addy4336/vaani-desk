@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from dataclasses import dataclass
 
 
@@ -28,16 +29,22 @@ class ConfirmGate:
     def __init__(self) -> None:
         self.user_turns = 0
         self.pending: Pending | None = None
+        self._lock = threading.Lock()  # confirm runs in a worker thread: check-and-spend must be one step
 
     def note_user_turn(self) -> None:
         self.user_turns += 1
 
     def propose(self, details: dict) -> str:
         token = details_hash(details)
-        self.pending = Pending(dict(details), token, self.user_turns)
+        with self._lock:  # a confirm running in a worker thread must not clear a newer proposal
+            self.pending = Pending(dict(details), token, self.user_turns)
         return token
 
     def confirm(self, token: str) -> tuple[bool, str, dict | None]:
+        with self._lock:
+            return self._confirm(token)
+
+    def _confirm(self, token: str) -> tuple[bool, str, dict | None]:
         p = self.pending
         if p is None:
             return False, "nothing_to_confirm", None
