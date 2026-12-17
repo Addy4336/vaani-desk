@@ -7,6 +7,7 @@ Unauthenticated, so /api/offer and /api/say are rate limited per client IP, brow
 """
 
 import asyncio
+import hmac
 import io
 import os
 import time
@@ -70,20 +71,22 @@ class HourlyLimit:
 
 
 def client_ip(request: Request) -> str:
-    """The socket peer, or the visitor's X-Forwarded-For entry when TRUST_PROXY=1.
+    """The visitor's address as the web app's /bot proxy saw it, or the socket peer.
 
-    TRUSTED_PROXY_HOPS (default 1) is how many trusted proxies sit in front: each appends the address it saw, so the visitor
-    is the Nth entry from the right; earlier entries are client-controlled. A shorter header gives its leftmost entry.
+    x-vaani-client-ip is trusted only with the right x-vaani-proxy-secret (BOT_PROXY_SECRET), so a caller who finds the
+    tunnel address cannot pick a fresh key per request; without it everyone behind the tunnel shares one key (fail closed).
     """
-    if os.getenv("TRUST_PROXY") == "1" and (fwd := request.headers.get("x-forwarded-for")):
-        entries, n = [h.strip() for h in fwd.split(",")], max(1, int(os.getenv("TRUSTED_PROXY_HOPS") or 1))
-        return entries[-n] if len(entries) >= n else entries[0]
+    secret = os.getenv("BOT_PROXY_SECRET", "")
+    sent = request.headers.get("x-vaani-proxy-secret", "")
+    if secret and hmac.compare_digest(sent.encode(), secret.encode()) and (ip := request.headers.get("x-vaani-client-ip", "").strip()):
+        return ip
     return request.client.host if request.client else "unknown"
 
 
 STUN_URL = "stun:stun.cloudflare.com:3478"
 ICE_TTL = 600  # seconds a Cloudflare credential lives; the browser gets them too, so a leaked set dies fast
 _ice = {"servers": [{"urls": [STUN_URL]}], "fresh_until": 0.0}
+_ice_lock = asyncio.Lock()  # one Cloudflare call per refresh, and a slow failure cannot overwrite fresh credentials
 
 
 async def ice_servers() -> list[dict]:
@@ -95,25 +98,27 @@ async def ice_servers() -> list[dict]:
     key, token = os.getenv("CF_TURN_KEY_ID"), os.getenv("CF_TURN_API_TOKEN")
     if not (key and token):
         return [{"urls": [STUN_URL]}]
-    now = time.monotonic()
-    if now < _ice["fresh_until"]:
+    async with _ice_lock:
+        now = time.monotonic()
+        if now < _ice["fresh_until"]:
+            return _ice["servers"]
+        try:
+            async with httpx.AsyncClient(timeout=5) as http:
+                r = await http.post(
+                    f"https://rtc.live.cloudflare.com/v1/turn/keys/{key}/credentials/generate-ice-servers",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json={"ttl": ICE_TTL},
+                )
+                r.raise_for_status()
+                # known keys only: aiortc's RTCIceServer raises on any field Cloudflare might add
+                servers = [{k: s[k] for k in ("urls", "username", "credential") if k in s} for s in r.json()["iceServers"]]
+            if not servers or not all(s.get("urls") for s in servers):
+                raise ValueError("unexpected iceServers shape")
+            _ice.update(servers=servers, fresh_until=now + ICE_TTL / 2)
+        except Exception as e:
+            logger.warning("Cloudflare TURN unavailable, using STUN only: {}", type(e).__name__)  # type only: never the token
+            _ice.update(servers=[{"urls": [STUN_URL]}], fresh_until=now + 30)
         return _ice["servers"]
-    try:
-        async with httpx.AsyncClient(timeout=5) as http:
-            r = await http.post(
-                f"https://rtc.live.cloudflare.com/v1/turn/keys/{key}/credentials/generate-ice-servers",
-                headers={"Authorization": f"Bearer {token}"},
-                json={"ttl": ICE_TTL},
-            )
-            r.raise_for_status()
-            servers = r.json()["iceServers"]
-        if not servers or not all(isinstance(s, dict) and s.get("urls") for s in servers):
-            raise ValueError("unexpected iceServers shape")
-        _ice.update(servers=servers, fresh_until=now + ICE_TTL / 2)
-    except Exception as e:
-        logger.warning("Cloudflare TURN unavailable, using STUN only: {}", type(e).__name__)  # type only: never the token
-        _ice.update(servers=[{"urls": [STUN_URL]}], fresh_until=now + 30)
-    return _ice["servers"]
 
 
 def too_many(message: str, reason: str = "rate") -> JSONResponse:
@@ -216,6 +221,7 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
         allowed, reason = guard.check(key)
         if not allowed:
             return too_many(f"daily call limit reached ({reason}), try again tomorrow", "daily")
+        handler.update_ice_servers([IceServer(**s) for s in await ice_servers()])  # before the busy check: no await may sit between it and taking the slot
         if active_sessions >= max_sessions:
             return too_many("all test lines are busy, try again in a few minutes", "busy")
 
@@ -235,7 +241,6 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
             opened = connection
             background_tasks.add_task(session, connection)
 
-        handler.update_ice_servers([IceServer(**s) for s in await ice_servers()])
         active_sessions += 1  # taken before the await, so parallel offers cannot all pass the check
         try:
             return await handler.handle_web_request(request=offer_req, webrtc_connection_callback=on_connection)

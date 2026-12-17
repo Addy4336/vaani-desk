@@ -18,13 +18,40 @@ def test_offer_rate_limit_429_on_seventh_call_from_one_ip(web, monkeypatch):
     assert r.status_code == 429 and "rate_limited" in r.text and len(calls) == 6
 
 
-def test_offer_uses_forwarded_ip_only_when_proxy_trusted(web, monkeypatch):
+def _req(headers):
+    return type("R", (), {"headers": headers, "client": type("C", (), {"host": "10.0.0.9"})()})()
+
+
+def test_client_ip_header_is_trusted_only_with_the_proxy_secret(monkeypatch):
     from app import webrtc
 
-    req = type("R", (), {"headers": {"x-forwarded-for": "1.2.3.4, 10.0.0.1"}, "client": type("C", (), {"host": "10.0.0.9"})()})()
-    assert webrtc.client_ip(req) == "10.0.0.9"
-    monkeypatch.setenv("TRUST_PROXY", "1")
-    assert webrtc.client_ip(req) == "10.0.0.1"  # the hop our own proxy appended
+    sent = {"x-vaani-proxy-secret": "s3cret", "x-vaani-client-ip": "1.2.3.4", "x-forwarded-for": "6.6.6.6"}
+    assert webrtc.client_ip(_req(sent)) == "10.0.0.9"  # no BOT_PROXY_SECRET on the bot: the header proves nothing
+    monkeypatch.setenv("BOT_PROXY_SECRET", "s3cret")
+    assert webrtc.client_ip(_req(sent)) == "1.2.3.4"
+    assert webrtc.client_ip(_req({**sent, "x-vaani-proxy-secret": "guess"})) == "10.0.0.9"
+    assert webrtc.client_ip(_req({"x-vaani-client-ip": "1.2.3.4"})) == "10.0.0.9"
+    assert webrtc.client_ip(_req({"x-forwarded-for": "6.6.6.6, 7.7.7.7"})) == "10.0.0.9"  # forged XFF is ignored
+
+
+def test_offer_say_and_ice_key_on_the_proxied_visitor(web, monkeypatch):
+    monkeypatch.setenv("BOT_PROXY_SECRET", "s3cret")
+    monkeypatch.setenv("SAY_LIMIT_PER_HOUR", "1")
+    monkeypatch.setenv("ICE_LIMIT_PER_HOUR", "1")
+    web()
+    import app.main as main
+
+    importlib.reload(main)
+    c = TestClient(main.app)
+    as_ = lambda ip, secret="s3cret": {"x-vaani-proxy-secret": secret, "x-vaani-client-ip": ip}
+    bad = {"text": "", "lang": "en", "voice": "male"}
+    assert c.post("/api/say", json=bad, headers=as_("1.1.1.1")).status_code == 400
+    assert c.post("/api/say", json=bad, headers=as_("1.1.1.1")).status_code == 429
+    assert c.post("/api/say", json=bad, headers=as_("2.2.2.2")).status_code == 400  # another visitor has their own quota
+    assert c.get("/api/ice", headers=as_("1.1.1.1")).status_code == 200
+    assert c.get("/api/ice", headers=as_("1.1.1.1")).status_code == 429
+    assert c.get("/api/ice", headers=as_("3.3.3.3", "wrong")).status_code == 200  # wrong secret: the shared socket-peer bucket
+    assert c.get("/api/ice", headers=as_("4.4.4.4", "wrong")).status_code == 429  # a fresh forged address does not help
 
 
 def test_concurrent_web_sessions_capped_and_released(web, monkeypatch):
@@ -137,14 +164,6 @@ def test_api_docs_off_unless_dev(client, monkeypatch):
     assert TestClient(main.app).get("/openapi.json").status_code == 200
 
 
-def test_forged_leading_forwarded_hop_does_not_change_the_key(monkeypatch):
-    from app import webrtc
-
-    monkeypatch.setenv("TRUST_PROXY", "1")
-    req = lambda fwd: type("R", (), {"headers": {"x-forwarded-for": fwd}, "client": type("C", (), {"host": "10.0.0.9"})()})()
-    assert webrtc.client_ip(req("6.6.6.6, 1.2.3.4")) == webrtc.client_ip(req("7.7.7.7, 1.2.3.4")) == "1.2.3.4"
-
-
 def test_hourly_limit_key_table_is_bounded_and_forgets_idle_keys():
     from app.webrtc import HourlyLimit
 
@@ -252,22 +271,3 @@ def test_malformed_offer_closes_the_peer_connection_inside_the_real_handler(web,
     r = TestClient(main.app, raise_server_exceptions=False).post("/api/offer", json={"sdp": "v=0\r\nm=audio\r\n", "type": "offer"})  # aiortc accepts the literal "garbage" (200), but rejects a broken media line
     assert r.status_code == 500 and len(closed) == 1  # initialize() failed before our callback ran
 
-
-
-def _req(fwd):
-    return type("R", (), {"headers": {"x-forwarded-for": fwd}, "client": type("C", (), {"host": "10.0.0.9"})()})()
-
-
-def test_two_trusted_hops_pick_the_visitor_second_from_the_right(monkeypatch):
-    from app import webrtc
-
-    monkeypatch.setenv("TRUST_PROXY", "1")
-    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "2")
-    # forged "6.6.6.6" is client-supplied; visitor 1.2.3.4, then the first proxy's address 9.9.9.9 appended by the second
-    assert webrtc.client_ip(_req("6.6.6.6, 1.2.3.4, 9.9.9.9")) == "1.2.3.4"
-    assert webrtc.client_ip(_req("1.2.3.4, 9.9.9.9")) == "1.2.3.4"
-    assert webrtc.client_ip(_req("1.2.3.4")) == "1.2.3.4"  # fewer entries than hops: the leftmost
-    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "1")
-    assert webrtc.client_ip(_req("6.6.6.6, 1.2.3.4, 9.9.9.9")) == "9.9.9.9"  # default keeps today's behaviour
-    monkeypatch.delenv("TRUSTED_PROXY_HOPS")
-    assert webrtc.client_ip(_req("1.2.3.4, 9.9.9.9")) == "9.9.9.9"
