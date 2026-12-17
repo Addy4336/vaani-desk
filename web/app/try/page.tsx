@@ -38,7 +38,7 @@ export default function TryPage() {
         <section className="flex flex-col gap-8 bg-rail px-5 py-8 text-rail-foreground sm:px-8 lg:justify-between lg:border-r-[6px] lg:border-turmeric lg:px-12 lg:py-14">
           <div className="flex items-center justify-between gap-4">
             <Link href="/login" className="font-heading text-[26px] font-extrabold [font-stretch:80%]">VaaniDesk</Link>
-            <Link href="/login" className="inline-flex items-center gap-1 text-sm font-medium underline underline-offset-4 outline-offset-4 focus-visible:outline-rail-foreground">
+            <Link href="/login" className="inline-flex min-h-11 items-center gap-1 text-sm font-medium underline underline-offset-4 outline-offset-4 focus-visible:outline-rail-foreground">
               {t("buildOwn")} <ArrowRightIcon aria-hidden className="size-4" />
             </Link>
           </div>

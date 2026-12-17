@@ -17,3 +17,7 @@ What protects the public paths today, and what does not.
 - Browser calls share one daily call limit per IP; behind a proxy without `TRUST_PROXY=1` everyone looks like one IP.
 - No dependency audit (`pip-audit`, `npm audit`) and no security headers/CSP in `web/next.config.ts`.
 - Old stored caller hashes do not match the HMAC hashes, so per-caller daily counts reset once after upgrading.
+
+## Known dependency advisories (checked 2026-12-17)
+- `uvx pip-audit` on the bot's environment: 42 advisories, all in `pillow` 12.3.0, fixed only in 13.0.0. Pillow is not ours: Pipecat 1.12 pulls it in and pins `Pillow<13`, so it cannot be bumped until Pipecat allows it. The bot passes only audio and text through Pipecat; no request can supply an image. Re-run the audit when Pipecat is upgraded.
+- `web/`: `npm audit --omit=dev` reported 0 vulnerabilities on 2026-12-14.

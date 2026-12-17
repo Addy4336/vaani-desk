@@ -39,7 +39,7 @@ export function Landing() {
           <Link href="/" className={`font-heading text-[26px] font-extrabold [font-stretch:80%] ${onRail}`}>VaaniDesk</Link>
           <div className="flex items-center gap-4">
             <LangSwitch />
-            <a href={REPO} className={`hidden text-sm font-medium underline underline-offset-4 sm:inline ${onRail}`}>{t("l_github")}</a>
+            <a href={REPO} className={`hidden min-h-11 items-center text-sm font-medium underline underline-offset-4 sm:inline-flex ${onRail}`}>{t("l_github")}</a>
           </div>
         </div>
       </header>
@@ -129,7 +129,7 @@ export function Landing() {
       <footer className="border-t">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-6 text-sm text-muted-foreground sm:px-8">
           <span>VaaniDesk · {t("tagline")}</span>
-          <a href={REPO} className="underline underline-offset-4">{t("l_github")}</a>
+          <a href={REPO} className="inline-flex min-h-11 items-center underline underline-offset-4">{t("l_github")}</a>
         </div>
       </footer>
     </>

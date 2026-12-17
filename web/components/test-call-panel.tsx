@@ -85,12 +85,12 @@ export function TestCallPanel({ state, seconds, transcript, booking, error, need
             <p className="text-sm text-muted-foreground">{t("offBody")}</p>
             <ul className="mt-2 grid gap-1.5 text-sm font-medium">
               <li>
-                <Link href="/login" className="inline-flex items-center gap-1 rounded-sm underline underline-offset-4 outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
+                <Link href="/login" className="inline-flex min-h-11 items-center gap-1 rounded-sm underline underline-offset-4 outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
                   {t("offBuilder")} <ArrowUpRightIcon aria-hidden className="size-3.5" />
                 </Link>
               </li>
               <li>
-                <a href="https://github.com/Addy4336/vaani-desk" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-sm underline underline-offset-4 outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
+                <a href="https://github.com/Addy4336/vaani-desk" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-sm underline underline-offset-4 outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
                   {t("offCode")} <ArrowUpRightIcon aria-hidden className="size-3.5" />
                 </a>
               </li>
