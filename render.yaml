@@ -14,7 +14,7 @@ services:
       - {key: DASHBOARD_TOKEN, sync: false}
       - {key: CALLER_HASH_SALT, generateValue: true}
       - {key: STREAM_TOKEN_SECRET, generateValue: true}
-      - {key: TRUST_PROXY, value: "1"}
+      - {key: BOT_PROXY_SECRET, sync: false}
       - {key: PUBLIC_BASE_URL, sync: false}
       - {key: VALIDATE_PLIVO_SIGNATURE, value: "1"}
       - {key: MAX_CALL_SECONDS, value: "150"}

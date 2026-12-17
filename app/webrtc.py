@@ -7,6 +7,7 @@ Unauthenticated, so /api/offer and /api/say are rate limited per client IP, brow
 """
 
 import asyncio
+import hmac
 import io
 import os
 import time
@@ -17,6 +18,7 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+import httpx
 from loguru import logger
 
 from pipecat.frames.frames import InputAudioRawFrame, OutputAudioRawFrame
@@ -25,7 +27,7 @@ from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.transports.base_transport import TransportParams
 from pipecat.transports.smallwebrtc import request_handler
-from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
+from pipecat.transports.smallwebrtc.connection import IceServer, SmallWebRTCConnection
 from pipecat.transports.smallwebrtc.request_handler import (
     SmallWebRTCPatchRequest,
     SmallWebRTCRequest,
@@ -69,13 +71,68 @@ class HourlyLimit:
 
 
 def client_ip(request: Request) -> str:
-    """The socket peer, or X-Forwarded-For's last hop when TRUST_PROXY=1.
+    """The visitor's address as the web app's /bot proxy saw it, or the socket peer.
 
-    TRUST_PROXY=1 assumes exactly one trusted proxy in front: the last hop is the one it appended; earlier hops are client-controlled.
+    x-vaani-client-ip is trusted only with the right x-vaani-proxy-secret (BOT_PROXY_SECRET), so a caller who finds the
+    tunnel address cannot pick a fresh key per request; without it everyone behind the tunnel shares one key (fail closed).
     """
-    if os.getenv("TRUST_PROXY") == "1" and (fwd := request.headers.get("x-forwarded-for")):
-        return fwd.split(",")[-1].strip()
+    secret = os.getenv("BOT_PROXY_SECRET", "")
+    sent = request.headers.get("x-vaani-proxy-secret", "")
+    if secret and hmac.compare_digest(sent.encode(), secret.encode()) and (ip := request.headers.get("x-vaani-client-ip", "").strip()):
+        return ip
     return request.client.host if request.client else "unknown"
+
+
+STUN_URL = "stun:stun.cloudflare.com:3478"
+ICE_TTL = 600  # seconds a Cloudflare credential lives; the browser gets them too, so a leaked set dies fast
+_ice = {"servers": [{"urls": [STUN_URL]}], "fresh_until": 0.0}
+_ice_lock = asyncio.Lock()  # one Cloudflare call per refresh, and a slow failure cannot overwrite fresh credentials
+
+
+async def ice_servers() -> list[dict]:
+    """STUN, plus Cloudflare TURN credentials when CF_TURN_KEY_ID and CF_TURN_API_TOKEN are set.
+
+    Cached: handed out while at least half the TTL is left, so no set given out has less than 5 minutes to live.
+    Any Cloudflare failure logs and falls back to STUN for 30 s, so a Cloudflare outage never breaks a call or hammers its API.
+    """
+    key, token = os.getenv("CF_TURN_KEY_ID"), os.getenv("CF_TURN_API_TOKEN")
+    if not (key and token):
+        return [{"urls": [STUN_URL]}]
+    async with _ice_lock:
+        now = time.monotonic()
+        if now < _ice["fresh_until"]:
+            return _ice["servers"]
+        try:
+            async with httpx.AsyncClient(timeout=5) as http:
+                r = await http.post(
+                    f"https://rtc.live.cloudflare.com/v1/turn/keys/{key}/credentials/generate-ice-servers",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json={"ttl": ICE_TTL},
+                )
+                r.raise_for_status()
+                # known keys only: aiortc's RTCIceServer raises on any field Cloudflare might add
+                servers = [{k: s[k] for k in ("urls", "username", "credential") if k in s} for s in r.json()["iceServers"]]
+            if not servers or not all(_valid_ice(s) for s in servers):
+                raise ValueError("unexpected iceServers shape")
+            _ice.update(servers=servers, fresh_until=now + ICE_TTL / 2)
+        except Exception as e:
+            logger.warning("Cloudflare TURN unavailable, using STUN only: {}", type(e).__name__)  # type only: never the token
+            _ice.update(servers=[{"urls": [STUN_URL]}], fresh_until=now + 30)
+        return _ice["servers"]
+
+
+def _int_env(name: str, default: int) -> int:
+    # .env.example leaves these blank, and load_dotenv turns a blank into "" (not unset)
+    return int(os.getenv(name) or default)
+
+
+def _valid_ice(s: dict) -> bool:
+    urls = s.get("urls")
+    urls = [urls] if isinstance(urls, str) else urls
+    if not urls or not all(isinstance(u, str) and u.startswith(("stun:", "turn:", "turns:")) for u in urls):
+        return False
+    # a TURN url without both credentials makes the browser reject the whole config
+    return all(u.startswith("stun:") for u in urls) or bool(s.get("username") and s.get("credential"))
 
 
 def too_many(message: str, reason: str = "rate") -> JSONResponse:
@@ -139,9 +196,10 @@ async def run_echo(connection: SmallWebRTCConnection, tenant: Tenant | None = No
 
 def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]]) -> None:
     handler = SmallWebRTCRequestHandler()
-    offer_limit = HourlyLimit(int(os.getenv("OFFER_LIMIT_PER_HOUR", "6")))
-    say_limit = HourlyLimit(int(os.getenv("SAY_LIMIT_PER_HOUR", "60")))
-    max_sessions = int(os.getenv("MAX_WEB_SESSIONS", "3"))
+    offer_limit = HourlyLimit(_int_env("OFFER_LIMIT_PER_HOUR", 6))
+    say_limit = HourlyLimit(_int_env("SAY_LIMIT_PER_HOUR", 60))
+    ice_limit = HourlyLimit(_int_env("ICE_LIMIT_PER_HOUR", 60))
+    max_sessions = _int_env("MAX_WEB_SESSIONS", 3)
     tts_slots = asyncio.Semaphore(2)  # Tiny TTS renders on this server's CPU, which the live calls need too
 
     # The prebuilt client calls /start, then posts its offer to /sessions/{id}/api/offer.
@@ -177,6 +235,7 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
         allowed, reason = guard.check(key)
         if not allowed:
             return too_many(f"daily call limit reached ({reason}), try again tomorrow", "daily")
+        handler.update_ice_servers([IceServer(**s) for s in await ice_servers()])  # before the busy check: no await may sit between it and taking the slot
         if active_sessions >= max_sessions:
             return too_many("all test lines are busy, try again in a few minutes", "busy")
 
@@ -210,6 +269,12 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
         finally:
             if not started:  # failed: nothing new to hold
                 active_sessions -= 1
+
+    @app.get("/api/ice")
+    async def ice(request: Request):
+        if not ice_limit.allow(client_ip(request)):
+            return too_many("too many connection checks from this address, try again later")
+        return JSONResponse({"iceServers": await ice_servers()}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/say")
     async def say(request: Request, body: dict = Body(...)):

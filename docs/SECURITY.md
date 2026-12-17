@@ -13,7 +13,12 @@ What protects the public paths today, and what does not.
 
 ## Not protected yet
 - No CAPTCHA (e.g. Cloudflare Turnstile) on the public `/try` demo; a determined script can still use up the per-IP quota from many IPs.
-- With `TRUST_PROXY=1` the first `X-Forwarded-For` value is trusted, so a client can fake it unless your proxy overwrites it. Leave it off when the bot is reachable directly.
-- Browser calls share one daily call limit per IP; behind a proxy without `TRUST_PROXY=1` everyone looks like one IP.
+- Visitor address: the web app's `/bot` proxy (`web/proxy.ts`) sends the visitor's IP in `x-vaani-client-ip` plus `x-vaani-proxy-secret`. The bot trusts that IP only when the secret equals its `BOT_PROXY_SECRET` (constant-time compare); the proxy strips any copies a visitor sends. Without a matching secret (or with none set) the bot uses the address uvicorn or ngrok reports, which a caller cannot forge, so every visitor behind the tunnel shares one rate limit. Keep the secret server-only, never `NEXT_PUBLIC`.
+- `GET /api/ice` (TURN credentials for the browser) is rate limited per IP (`ICE_LIMIT_PER_HOUR`, default 60). Credentials live 10 minutes (`ICE_TTL`), so a leaked set expires fast. `CF_TURN_API_TOKEN` stays on the bot; only the short-lived credentials reach the browser.
+- Browser calls share one daily call limit per IP; behind the proxy without a matching `BOT_PROXY_SECRET` everyone looks like one IP.
 - No dependency audit (`pip-audit`, `npm audit`) and no security headers/CSP in `web/next.config.ts`.
 - Old stored caller hashes do not match the HMAC hashes, so per-caller daily counts reset once after upgrading.
+
+## Known dependency advisories (checked 2026-12-17)
+- `uvx pip-audit` on the bot's environment: 42 advisories, all in `pillow` 12.3.0, fixed only in 13.0.0. Pillow is not ours: Pipecat 1.12 pulls it in and pins `Pillow<13`, so it cannot be bumped until Pipecat allows it. The bot passes only audio and text through Pipecat; no request can supply an image. Re-run the audit when Pipecat is upgraded.
+- `web/`: `npm audit --omit=dev` reported 0 vulnerabilities on 2026-12-14.

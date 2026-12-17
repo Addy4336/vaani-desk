@@ -80,7 +80,11 @@ def test_tiny_tts_voice_comes_from_the_tenant_and_makes_audio(monkeypatch):
     async def frames():
         return [f async for f in tts.run_tts("નમસ્તે", "ctx")]
 
-    assert any(isinstance(f, TTSAudioRawFrame) for f in asyncio.run(frames()))
+    loop = asyncio.new_event_loop()  # not asyncio.run: it would close the global loop later tests rely on
+    try:
+        assert any(isinstance(f, TTSAudioRawFrame) for f in loop.run_until_complete(frames()))
+    finally:
+        loop.close()
 
 
 def test_tenant_voice_must_be_male_or_female(tmp_path):

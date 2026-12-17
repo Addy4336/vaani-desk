@@ -6,6 +6,7 @@ import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
 import type { Lang } from "./agent";
 import type { TestCallProps } from "@/components/test-call-panel";
 import { offerError } from "./call-errors";
+import { fetchIceServers, NGROK_SKIP } from "./ice";
 
 type Call = Pick<TestCallProps, "state" | "seconds" | "transcript" | "booking" | "error" | "needsTap">;
 export const idleCall: Call = { state: "idle", seconds: 0, transcript: [] };
@@ -41,7 +42,9 @@ export function useTestCall(slug: string) {
     return () => clearInterval(t);
   }, [call.state]);
 
-  useEffect(() => () => { void client.current?.disconnect(); audio.current?.remove(); }, []);
+  // bumped by hang-up and unmount, so a start() still waiting on the mic or the ICE fetch gives up instead of connecting
+  const attempt = useRef(0);
+  useEffect(() => () => { attempt.current++; void client.current?.disconnect(); audio.current?.remove(); }, []);
 
   const add = (role: "agent" | "you", text: string) => {
     const clean = text.trim();
@@ -49,6 +52,7 @@ export function useTestCall(slug: string) {
   };
 
   async function start() {
+    const mine = ++attempt.current;
     setCall({ ...idleCall, state: "connecting" });
     // Ask for the mic first: if it is blocked, connecting would still show "On call" while nobody hears the caller.
     try {
@@ -59,8 +63,10 @@ export function useTestCall(slug: string) {
       setCall((c) => ({ ...c, state: "error", error: name === "NotAllowedError" || name === "NotFoundError" ? "mic" : "start" }));
       return;
     }
+    const iceServers = await fetchIceServers();
+    if (attempt.current !== mine) return;
     const pc = new PipecatClient({
-      transport: new SmallWebRTCTransport(),
+      transport: new SmallWebRTCTransport({ iceServers }),
       enableMic: true,
       enableCam: false,
       callbacks: {
@@ -87,7 +93,7 @@ export function useTestCall(slug: string) {
       void pc.disconnect().catch(() => {});
     }, 15000);
     try {
-      await pc.connect({ webrtcRequestParams: { endpoint: "/bot/api/offer", requestData: { tenant_id: slug } } });
+      await pc.connect({ webrtcRequestParams: { endpoint: "/bot/api/offer", headers: new Headers(NGROK_SKIP), requestData: { tenant_id: slug } } });
     } catch (e) {
       clearTimeout(timer);
       const msg = e instanceof Error ? e.message : String(e);
@@ -102,6 +108,7 @@ export function useTestCall(slug: string) {
   const tapToHear = () => audio.current?.play().then(() => setCall((c) => ({ ...c, needsTap: false })), () => {});
 
   async function end() {
+    attempt.current++;
     await client.current?.disconnect();
     setCall((c) => ({ ...c, state: "ended" }));
   }
