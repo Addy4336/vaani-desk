@@ -6,7 +6,7 @@ Budget: ₹0. No card, no deposit, no paid trial. Plivo credit is not touched by
 The web app (Vercel) and the data (Supabase) are already covered. The voice bot (`app/`, FastAPI) is the only server code, and the only thing without a free home yet.
 
 ## What the bot needs
-- HTTP for signalling (`/api/offer`, `/api/say`, `/health`), reached through the Vercel `/bot` rewrite.
+- HTTP for signalling (`/api/offer`, `/api/say`, `/health`), reached through the Vercel `/bot` proxy (`web/proxy.ts`).
 - WebRTC media over UDP: a public UDP port, or a TURN relay.
 - Phone: Plivo POSTs `/answer` and opens the websocket `/ws/{token}`. Call media must stay in India (TRAI; we saw hangup 4590 before).
 - CPU: Tiny TTS (ONNX) renders on the server. Deepgram (speech to text) and Gemini (LLM) are remote.
@@ -44,15 +44,15 @@ Honest limit: until Oracle comes through, "talk to it any time" means "while the
 | 1 | Bot-side TURN: with a Cloudflare TURN key set, mint short-lived credentials and pass them as `ice_servers` (Pipecat 1.12 supports `ice_servers`) | `app/webrtc.py`, `.env.example` | ~0.5 day + test | laptop, any NAT host |
 | 2 | Browser STUN: `iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }]` | `web/lib/use-test-call.ts` | 1 line | all paths |
 | 3 | Optional browser TURN for networks that block UDP | `app/webrtc.py`, `web/lib/use-test-call.ts` | ~0.5 day | corporate Wi-Fi |
-| 4 | Caller IP behind two proxies (Vercel + tunnel): `client_ip` takes the last `X-Forwarded-For` hop, which would be Vercel's address, so all visitors share one rate limit. Pick the visitor's hop by a set hop count | `app/webrtc.py`, `docs/SECURITY.md` | ~2 h + test | every hosted path |
+| 4 | Caller IP behind two proxies (Vercel + tunnel). **Done:** `web/proxy.ts` sends the visitor IP in `x-vaani-client-ip` with a shared `BOT_PROXY_SECRET`; the bot trusts it only with the matching secret (docs/SECURITY.md) | `app/webrtc.py`, `web/proxy.ts` | done | every hosted path |
 | 5 | Models in the image (cloud only): download the `onnx/` folders from Hugging Face during the Docker build | `Dockerfile` | ~1 h | Oracle |
 
-`BOT_URL` is read at Vercel build time; a fixed tunnel address means no redeploy.
+`BOT_URL` is read per request by `web/proxy.ts`; Vercel env changes need a redeploy, but a fixed tunnel address means it is set once.
 
 ## Cheapest tests (all ₹0)
 1. RAM and CPU: during one local browser call, read the uvicorn process's peak memory and CPU in Task Manager. Decides whether E2.1.Micro (1 GB) can run it.
 2. NAT check: with `ECHO=1`, a browser call from a phone on mobile data through Vercel and ngrok, with and without TURN.
-3. Caller IP: during the same echo call, log `X-Forwarded-For` once and see which hop is the visitor.
+3. Caller IP: with `BOT_PROXY_SECRET` set on both sides, calls from two networks get separate rate-limit counts.
 4. Oracle: try to create an A1 machine (then E2.1.Micro) in the Mumbai console.
 
 ## Risks
@@ -65,7 +65,6 @@ Honest limit: until Oracle comes through, "talk to it any time" means "while the
 - Tiny TTS RAM and real-time factor.
 - Whether aiortc falls back to a public STUN server by default.
 - Which host gave hangup 4590, and whether ngrok's edge location matters to Plivo.
-- What Vercel puts in `X-Forwarded-For` on an external rewrite.
 
 ## Done-check
 - [ ] Laptop on: a phone on mobile data, signed out, completes a 1-minute Gujarati browser call from the Vercel `/try` page.

@@ -3,11 +3,11 @@
 Why this shape: docs/BOT-HOSTING.md. The site is on Vercel; the bot runs on this laptop and is reached through a fixed ngrok address. Everything below is free and needs no card.
 
 ## One-time setup
-1. **ngrok:** free account, install ngrok, run `ngrok config add-authtoken <token>` yourself. In the dashboard, Domains, create the free static domain (like `name-123.ngrok-free.app`). Put the name (no `https://`) in `NGROK_DOMAIN` in your shell profile or `.env`.
+1. **ngrok:** free account, install ngrok, run `ngrok config add-authtoken <token>` yourself. In the dashboard, Domains, create the free static domain (like `name-123.ngrok-free.app`). Put the name (no `https://`) in `NGROK_DOMAIN` in your shell profile or `.env` (the script reads that one line from `.env` if the shell has none).
 2. **Cloudflare TURN:** free account, Realtime, TURN, create a key. Copy the Key ID and the API token into `.env` as `CF_TURN_KEY_ID` and `CF_TURN_API_TOKEN`. Leave both empty to use public STUN only (calls may fail behind strict NATs).
-3. **`.env`:** also `TRUST_PROXY=1`, `TRUSTED_PROXY_HOPS=2` (Vercel, then ngrok), `ENABLE_WEBRTC=1`, `PUBLIC_BASE_URL=https://<NGROK_DOMAIN>`, plus the existing provider keys and `CALLER_HASH_SALT`, `STREAM_TOKEN_SECRET`.
-4. **Vercel:** set `BOT_URL=https://<NGROK_DOMAIN>` and redeploy once. It is read at build time; the address never changes, so no further redeploys.
-5. **Confirm the hop count** (once, uses no paid service): start the bot with `ECHO=1`, make one browser call from a phone on mobile data through the Vercel `/try` page, and read the uvicorn log. The bot's rate limit key is the visitor's address: add a temporary `logger.info(request.headers.get("x-forwarded-for"))` in `client_ip`, or check with `curl -s https://<site>/bot/health` plus a proxy log. The visitor's own public address (see what-is-my-ip on the phone) must be the second entry from the right. If the header ends with the visitor's address, use `TRUSTED_PROXY_HOPS=1`; if it ends with Vercel's, then the visitor, use 2. Remove the log line after. (BOT-HOSTING.md, "Cheapest tests" 3.)
+3. **`.env`:** also `ENABLE_WEBRTC=1`, `PUBLIC_BASE_URL=https://<NGROK_DOMAIN>`, plus the existing provider keys and `CALLER_HASH_SALT`, `STREAM_TOKEN_SECRET`.
+4. **Proxy secret:** generate a random string once (`[Convert]::ToBase64String((1..32 | % {Get-Random -Max 256}) -as [byte[]])` in PowerShell), set the same `BOT_PROXY_SECRET` in root `.env` and in Vercel env vars, then redeploy. Server-only, never `NEXT_PUBLIC`. `scripts/demo-up.ps1` warns if it is missing from `.env`.
+5. **Vercel:** set `BOT_URL=https://<NGROK_DOMAIN>` and redeploy once. The address never changes, so no further redeploys.
 
 ## 15 minutes before an interview
 - [ ] Laptop on power, sleep disabled, on a stable network.

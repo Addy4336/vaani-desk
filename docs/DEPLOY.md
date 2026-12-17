@@ -23,12 +23,14 @@ work without it; only test calls and voice previews need it.
    | `NEXT_PUBLIC_SUPABASE_URL` | Supabase dashboard > Project Settings > Data API > Project URL (`https://<ref>.supabase.co`) | yes |
    | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase dashboard > Project Settings > API Keys > Publishable key (`sb_publishable_...`) | yes |
    | `BOT_URL` | The public https address of the voice bot, no trailing slash. Leave it out while the bot is not hosted. | no |
+   | `BOT_PROXY_SECRET` | A long random string, the same value as `BOT_PROXY_SECRET` on the bot. Server-only: never `NEXT_PUBLIC`. Without it the bot rate-limits all visitors as one. | with `BOT_URL` |
 
    Never put the Supabase secret / service-role key here; the web app does not use it.
 5. **Deploy**. Note the domain Vercel gives you, e.g. `https://vaani-desk.vercel.app`.
 
-All three variables are read **at build time** (the Supabase URL goes into the CSP header and the client bundle;
-`BOT_URL` goes into the rewrite table). After changing any of them: **Deployments > ... > Redeploy**.
+The Supabase variables are read **at build time** (the Supabase URL goes into the CSP header and the client bundle).
+`BOT_URL` and `BOT_PROXY_SECRET` are read per request by `web/proxy.ts`. After changing any variable, redeploy
+(**Deployments > ... > Redeploy**) so it takes effect.
 
 ## 3. Supabase Auth settings
 
@@ -47,16 +49,16 @@ The dev-only `token_hash` branch in `web/app/auth/callback/route.ts` is switched
 
 ## 4. How BOT_URL works
 
-The browser never talks to the bot directly. It calls `/bot/...` on the web app, and `web/next.config.ts` rewrites
-that to `BOT_URL/...` (so the bot needs no CORS and its address is not in the page).
+The browser never talks to the bot directly. It calls `/bot/...` on the web app, and `web/proxy.ts` forwards
+that to `BOT_URL/...` per request (so the bot needs no CORS and its address is not in the page). It also adds
+`x-vaani-client-ip` and `x-vaani-proxy-secret` (`BOT_PROXY_SECRET`) so the bot can tell visitors apart.
 
 - `BOT_URL` set: `/bot/health`, `/bot/api/offer`, `/bot/api/say` are proxied to the bot.
-- `BOT_URL` empty or unset in a deployed build: no rewrite exists, so every `/bot/*` request is an immediate 404 from
-  Vercel, which the UI reads as "bot offline" (the `/try` offline state is being built separately). It never falls back to localhost.
+- `BOT_URL` empty or unset in a deployed build: the proxy answers every `/bot/*` request with an immediate 404,, which the UI reads as "bot offline" (the `/try` offline state is being built separately). It never falls back to localhost.
 - `next dev` only: with `BOT_URL` empty it falls back to `http://localhost:8000`.
 
 Voice-bot hosting: **not decided yet; free options to evaluate later.** When it has an https address, set
-`BOT_URL` and redeploy.
+`BOT_URL` and `BOT_PROXY_SECRET` and redeploy.
 
 ## 5. Keepalive (GitHub Actions)
 
