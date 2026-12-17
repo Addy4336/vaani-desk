@@ -112,13 +112,27 @@ async def ice_servers() -> list[dict]:
                 r.raise_for_status()
                 # known keys only: aiortc's RTCIceServer raises on any field Cloudflare might add
                 servers = [{k: s[k] for k in ("urls", "username", "credential") if k in s} for s in r.json()["iceServers"]]
-            if not servers or not all(s.get("urls") for s in servers):
+            if not servers or not all(_valid_ice(s) for s in servers):
                 raise ValueError("unexpected iceServers shape")
             _ice.update(servers=servers, fresh_until=now + ICE_TTL / 2)
         except Exception as e:
             logger.warning("Cloudflare TURN unavailable, using STUN only: {}", type(e).__name__)  # type only: never the token
             _ice.update(servers=[{"urls": [STUN_URL]}], fresh_until=now + 30)
         return _ice["servers"]
+
+
+def _int_env(name: str, default: int) -> int:
+    # .env.example leaves these blank, and load_dotenv turns a blank into "" (not unset)
+    return int(os.getenv(name) or default)
+
+
+def _valid_ice(s: dict) -> bool:
+    urls = s.get("urls")
+    urls = [urls] if isinstance(urls, str) else urls
+    if not urls or not all(isinstance(u, str) and u.startswith(("stun:", "turn:", "turns:")) for u in urls):
+        return False
+    # a TURN url without both credentials makes the browser reject the whole config
+    return all(u.startswith("stun:") for u in urls) or bool(s.get("username") and s.get("credential"))
 
 
 def too_many(message: str, reason: str = "rate") -> JSONResponse:
@@ -182,10 +196,10 @@ async def run_echo(connection: SmallWebRTCConnection, tenant: Tenant | None = No
 
 def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]]) -> None:
     handler = SmallWebRTCRequestHandler()
-    offer_limit = HourlyLimit(int(os.getenv("OFFER_LIMIT_PER_HOUR", "6")))
-    say_limit = HourlyLimit(int(os.getenv("SAY_LIMIT_PER_HOUR", "60")))
-    ice_limit = HourlyLimit(int(os.getenv("ICE_LIMIT_PER_HOUR", "60")))
-    max_sessions = int(os.getenv("MAX_WEB_SESSIONS", "3"))
+    offer_limit = HourlyLimit(_int_env("OFFER_LIMIT_PER_HOUR", 6))
+    say_limit = HourlyLimit(_int_env("SAY_LIMIT_PER_HOUR", 60))
+    ice_limit = HourlyLimit(_int_env("ICE_LIMIT_PER_HOUR", 60))
+    max_sessions = _int_env("MAX_WEB_SESSIONS", 3)
     tts_slots = asyncio.Semaphore(2)  # Tiny TTS renders on this server's CPU, which the live calls need too
 
     # The prebuilt client calls /start, then posts its offer to /sessions/{id}/api/offer.

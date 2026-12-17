@@ -169,3 +169,22 @@ def test_session_cap_holds_while_the_ice_fetch_yields(web, monkeypatch):
 
     assert run(scenario()) == 2 and len(started) == 1
     assert webrtc.active_sessions == 0
+
+
+@pytest.mark.parametrize("bad", [
+    [{"urls": ["turn:t.example:3478"]}],                                  # TURN without credentials
+    [{"urls": ["http://t.example"], "username": "u", "credential": "c"}],  # not an ICE scheme
+    [{"urls": []}],
+])
+def test_malformed_cloudflare_servers_fall_back_to_stun(cf, bad):
+    _, mode = cf
+    mode["servers"] = bad
+    assert run(webrtc.ice_servers()) == STUN
+
+
+def test_blank_limit_values_use_the_defaults(monkeypatch):
+    # .env.example ships these blank, and load_dotenv makes a blank "" not unset
+    monkeypatch.setenv("ICE_LIMIT_PER_HOUR", "")
+    assert webrtc._int_env("ICE_LIMIT_PER_HOUR", 60) == 60
+    monkeypatch.setenv("ICE_LIMIT_PER_HOUR", "5")
+    assert webrtc._int_env("ICE_LIMIT_PER_HOUR", 60) == 5
