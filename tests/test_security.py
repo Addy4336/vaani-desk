@@ -183,6 +183,9 @@ def _fake_handler_app(web, monkeypatch, fail: bool):
         def __init__(self):
             self._pcs_map = {"live": object()}
 
+        def update_ice_servers(self, servers=None):
+            pass
+
         async def handle_web_request(self, request, webrtc_connection_callback):
             if request.pc_id not in self._pcs_map:
                 await webrtc_connection_callback(Conn())
@@ -249,3 +252,22 @@ def test_malformed_offer_closes_the_peer_connection_inside_the_real_handler(web,
     r = TestClient(main.app, raise_server_exceptions=False).post("/api/offer", json={"sdp": "v=0\r\nm=audio\r\n", "type": "offer"})  # aiortc accepts the literal "garbage" (200), but rejects a broken media line
     assert r.status_code == 500 and len(closed) == 1  # initialize() failed before our callback ran
 
+
+
+def _req(fwd):
+    return type("R", (), {"headers": {"x-forwarded-for": fwd}, "client": type("C", (), {"host": "10.0.0.9"})()})()
+
+
+def test_two_trusted_hops_pick_the_visitor_second_from_the_right(monkeypatch):
+    from app import webrtc
+
+    monkeypatch.setenv("TRUST_PROXY", "1")
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "2")
+    # forged "6.6.6.6" is client-supplied; visitor 1.2.3.4, then the first proxy's address 9.9.9.9 appended by the second
+    assert webrtc.client_ip(_req("6.6.6.6, 1.2.3.4, 9.9.9.9")) == "1.2.3.4"
+    assert webrtc.client_ip(_req("1.2.3.4, 9.9.9.9")) == "1.2.3.4"
+    assert webrtc.client_ip(_req("1.2.3.4")) == "1.2.3.4"  # fewer entries than hops: the leftmost
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "1")
+    assert webrtc.client_ip(_req("6.6.6.6, 1.2.3.4, 9.9.9.9")) == "9.9.9.9"  # default keeps today's behaviour
+    monkeypatch.delenv("TRUSTED_PROXY_HOPS")
+    assert webrtc.client_ip(_req("1.2.3.4, 9.9.9.9")) == "9.9.9.9"

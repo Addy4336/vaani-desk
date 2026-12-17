@@ -13,7 +13,8 @@ What protects the public paths today, and what does not.
 
 ## Not protected yet
 - No CAPTCHA (e.g. Cloudflare Turnstile) on the public `/try` demo; a determined script can still use up the per-IP quota from many IPs.
-- With `TRUST_PROXY=1` the bot uses the **last** `X-Forwarded-For` hop, which assumes exactly one proxy in front of it. Behind two proxies (for example Vercel, then a tunnel) that hop is the first proxy's address, so all visitors would share one rate limit; see docs/BOT-HOSTING.md, change 4. Leave it off when the bot is reachable directly.
+- With `TRUST_PROXY=1` the bot takes the visitor from `X-Forwarded-For` as the Nth entry from the right, where N is `TRUSTED_PROXY_HOPS` (default 1: one proxy in front). Each trusted proxy appends the address it saw, so entries left of the Nth are client-controlled and ignored. Vercel then a tunnel is 2. A header with fewer entries than N gives its leftmost entry. A wrong N either merges all visitors into one rate limit (too small) or lets a visitor pick their own key (too large); confirm it with the echo test in docs/DEMO-RUNBOOK.md. Leave `TRUST_PROXY` off when the bot is reachable directly.
+- `GET /api/ice` (TURN credentials for the browser) is rate limited per IP (`ICE_LIMIT_PER_HOUR`, default 60). Credentials live 10 minutes (`ICE_TTL`), so a leaked set expires fast. `CF_TURN_API_TOKEN` stays on the bot; only the short-lived credentials reach the browser.
 - Browser calls share one daily call limit per IP; behind a proxy without `TRUST_PROXY=1` everyone looks like one IP.
 - No dependency audit (`pip-audit`, `npm audit`) and no security headers/CSP in `web/next.config.ts`.
 - Old stored caller hashes do not match the HMAC hashes, so per-caller daily counts reset once after upgrading.
