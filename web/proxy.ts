@@ -1,8 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { botHeaders, botUrl } from "@/lib/bot-proxy";
 
 // Refreshes the Supabase session cookie and sends signed-out visitors to /login. Data access is still enforced by row-level security.
 export async function proxy(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  if (path.startsWith("/bot/")) {
+    // The browser's test call reaches the voice bot through here: no CORS, its address stays server-side, and the secret proves the visitor IP.
+    const bot = botUrl();
+    if (!bot) return new NextResponse(null, { status: 404 });
+    const headers = botHeaders(request.headers, process.env.BOT_PROXY_SECRET);
+    return NextResponse.rewrite(new URL(`${bot}${path.slice(4)}${request.nextUrl.search}`), { request: { headers } });
+  }
   let response = NextResponse.next({ request });
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
     cookies: {
@@ -15,7 +24,6 @@ export async function proxy(request: NextRequest) {
     },
   });
   const { data } = await supabase.auth.getUser();
-  const path = request.nextUrl.pathname;
   const onLogin = path === "/login";
   if (path === "/" || path === "/auth/callback" || path === "/try" || path === "/api/bot-status") return response; // public landing, demo and its bot check
   if (!data.user && !onLogin) return NextResponse.redirect(new URL("/login", request.url));
@@ -24,6 +32,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // everything except Next internals, static files and the voice-bot passthrough
-  matcher: ["/((?!_next/|bot/|favicon.ico|.*\\.(?:svg|png|jpg|webp|ico)$).*)"],
+  // everything except Next internals and static files
+  matcher: ["/((?!_next/|favicon.ico|.*\\.(?:svg|png|jpg|webp|ico)$).*)"],
 };
