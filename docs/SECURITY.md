@@ -13,7 +13,7 @@ What protects the public paths today, and what does not.
 
 ## Not protected yet
 - No CAPTCHA (e.g. Cloudflare Turnstile) on the public `/try` demo; a determined script can still use up the per-IP quota from many IPs.
-- With `TRUST_PROXY=1` the first `X-Forwarded-For` value is trusted, so a client can fake it unless your proxy overwrites it. Leave it off when the bot is reachable directly.
+- With `TRUST_PROXY=1` the bot uses the **last** `X-Forwarded-For` hop, which assumes exactly one proxy in front of it. Behind two proxies (for example Vercel, then a tunnel) that hop is the first proxy's address, so all visitors would share one rate limit; see docs/BOT-HOSTING.md, change 4. Leave it off when the bot is reachable directly.
 - Browser calls share one daily call limit per IP; behind a proxy without `TRUST_PROXY=1` everyone looks like one IP.
 - No dependency audit (`pip-audit`, `npm audit`) and no security headers/CSP in `web/next.config.ts`.
 - Old stored caller hashes do not match the HMAC hashes, so per-caller daily counts reset once after upgrading.
