@@ -1,8 +1,17 @@
 # Start the bot and the ngrok tunnel for a demo, check both, print the BOT_URL for Vercel.
-# Needs NGROK_DOMAIN in the environment (your free static domain, no https://). Stop with Ctrl+C: both processes are stopped.
+# Needs NGROK_DOMAIN (your free static domain, no https://) in the environment or in the repo-root .env. Stop with Ctrl+C: both processes are stopped.
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
-if (-not $env:NGROK_DOMAIN) { throw "Set NGROK_DOMAIN to your ngrok static domain (no https://). See docs/DEMO-RUNBOOK.md." }
+$envFile = Join-Path $root ".env"
+if (-not $env:NGROK_DOMAIN -and (Test-Path $envFile)) {
+    # only this one line is read; no other key is loaded or printed
+    $line = Select-String -Path $envFile -Pattern '^NGROK_DOMAIN=(.*)$' | Select-Object -First 1
+    if ($line) { $env:NGROK_DOMAIN = $line.Matches[0].Groups[1].Value.Trim().Trim('"', "'").Trim() }
+}
+if (-not $env:NGROK_DOMAIN) { throw "Set NGROK_DOMAIN to your ngrok static domain (no https://), in your shell or in .env. See docs/DEMO-RUNBOOK.md." }
+if (-not ((Test-Path $envFile) -and (Select-String -Path $envFile -Pattern '^BOT_PROXY_SECRET=.' -Quiet))) {
+    Write-Warning "BOT_PROXY_SECRET is not set in .env: visitors will share one rate limit. See docs/DEMO-RUNBOOK.md."
+}
 $py = Join-Path $root ".venv\Scripts\python.exe"
 if (-not (Test-Path $py)) { throw "No .venv at $py" }
 
@@ -29,6 +38,7 @@ try {
     Write-Host ""
     Write-Host "Set in Vercel (Project, Settings, Environment Variables), then redeploy once:"
     Write-Host "  BOT_URL=https://$env:NGROK_DOMAIN"
+    Write-Host "  BOT_PROXY_SECRET=<the same value as in .env>"
     Write-Host "Set in .env for phone calls:  PUBLIC_BASE_URL=https://$env:NGROK_DOMAIN"
     Write-Host ""
     Write-Host "Running. Ctrl+C to stop the bot and the tunnel."

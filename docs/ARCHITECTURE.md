@@ -12,7 +12,7 @@ flowchart LR
   end
 
   subgraph Web["Next.js web app (web/)"]
-    PX["/bot/* rewrite<br/>(next.config.ts)"]
+    PX["/bot/* proxy<br/>(proxy.ts)"]
     UI[Agent builder,<br/>calls, bookings]
   end
 
@@ -98,5 +98,5 @@ Migrations: `supabase/migrations/`. The bot uses the service-role key and runs o
 | Agents and number routing | Supabase `agents` + `phone_routes` when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set, cached 10 s (a builder edit reaches the next call within that); otherwise `tenants.yaml` (`TENANTS_FILE`). On a Supabase error the last good copy is kept. |
 | Speech and LLM vendors | Env: `VOICE_PROVIDERS` (`sarvam`, `google`, `azure`), with `STT_PROVIDER=deepgram`, `TTS_PROVIDER=tiny`, `LLM_PROVIDER=gemini`, `PHONE_TTS=koyal` as overrides. A typo fails loudly instead of falling back to a paid vendor. |
 | Limits | Env: `MAX_CALL_SECONDS`, `MAX_CALLS_PER_CALLER_PER_DAY`, `DAILY_MINUTES_CAP`, `DAILY_WEB_MINUTES_CAP`, `OFFER_LIMIT_PER_HOUR`, `SAY_LIMIT_PER_HOUR`, `MAX_WEB_SESSIONS`. |
-| Secrets | Env only (`.env` locally, Render dashboard in deploy): Plivo, provider keys, `CALLER_HASH_SALT`, `STREAM_TOKEN_SECRET`, `DASHBOARD_TOKEN`. See `.env.example`. |
-| Web app | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `BOT_URL` (target of the `/bot` rewrite). |
+| Secrets | Env only (`.env` locally, Render dashboard in deploy): Plivo, provider keys, `CALLER_HASH_SALT`, `STREAM_TOKEN_SECRET`, `DASHBOARD_TOKEN`, `BOT_PROXY_SECRET`. See `.env.example`. |
+| Web app | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `BOT_URL` (target of the `/bot` proxy), `BOT_PROXY_SECRET` (server-only; the same value as on the bot). |
