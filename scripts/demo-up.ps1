@@ -18,10 +18,10 @@ if (-not (Test-Path $py)) { throw "No .venv at $py" }
 function Wait-Health($url, $seconds) {
     $end = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $end) {
-        try {
-            # the header lets ngrok skip its browser warning page
-            if ((Invoke-WebRequest "$url/health" -UseBasicParsing -TimeoutSec 3 -Headers @{ "ngrok-skip-browser-warning" = "1" }).StatusCode -eq 200) { return $true }
-        } catch { Start-Sleep -Seconds 2 }
+        # curl.exe (ships with Windows) falls back to IPv4 when IPv6 hangs; PowerShell 5.1's Invoke-WebRequest does not.
+        # The header lets ngrok skip its browser warning page.
+        if ((& curl.exe -s -o NUL -m 5 -w "%{http_code}" -H "ngrok-skip-browser-warning: 1" "$url/health") -eq "200") { return $true }
+        Start-Sleep -Seconds 2
     }
     return $false
 }
@@ -29,11 +29,15 @@ function Wait-Health($url, $seconds) {
 $bot = $null; $tunnel = $null
 try {
     $bot = Start-Process $py -ArgumentList "-m", "uvicorn", "app.main:app", "--port", "8000" -WorkingDirectory $root -PassThru -NoNewWindow
-    if (-not (Wait-Health "http://localhost:8000" 90)) { throw "Bot did not answer /health on localhost:8000 in 90 s (models load on start)." }
+    if (-not (Wait-Health "http://localhost:8000" 180)) { throw "Bot did not answer /health on localhost:8000 in 180 s (models load on start)." }
     Write-Host "Bot is up on localhost:8000"
 
-    $tunnel = Start-Process ngrok -ArgumentList "http", "--url=$env:NGROK_DOMAIN", "8000" -PassThru -NoNewWindow
-    if (-not (Wait-Health "https://$env:NGROK_DOMAIN" 30)) { throw "/health did not answer through https://$env:NGROK_DOMAIN. Is ngrok logged in (ngrok config add-authtoken)?" }
+    $ngLog = Join-Path $env:TEMP "vaanidesk-ngrok.log"
+    $tunnel = Start-Process ngrok -ArgumentList "http", "--url=$env:NGROK_DOMAIN", "--log=$ngLog", "8000" -PassThru -NoNewWindow
+    if (-not (Wait-Health "https://$env:NGROK_DOMAIN" 90)) {
+        if (Test-Path $ngLog) { Write-Host "--- ngrok log (last lines) ---"; Get-Content $ngLog -Tail 8 }
+        throw "/health did not answer through https://$env:NGROK_DOMAIN in 90 s. Read the ngrok log above (a login problem says so, e.g. ERR_NGROK_105; ERR_NGROK_108 means another ngrok session is open)."
+    }
     Write-Host "Tunnel is up."
     Write-Host ""
     Write-Host "Set in Vercel (Project, Settings, Environment Variables), then redeploy once:"
