@@ -7,6 +7,6 @@ export async function GET() {
   await connection(); // per request, never prerendered
   const bot = botUrl();
   if (!bot) return Response.json({ up: false });
-  const up = await fetch(`${bot}/health`, { cache: "no-store", headers: NGROK_SKIP, signal: AbortSignal.timeout(2500) }).then((r) => r.ok, () => false);
+  const up = await fetch(`${bot}/health`, { cache: "no-store", headers: NGROK_SKIP, signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
   return Response.json({ up }, { headers: { "Cache-Control": "no-store" } });
 }

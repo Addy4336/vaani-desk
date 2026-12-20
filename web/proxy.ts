@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { botHeaders, botUrl } from "@/lib/bot-proxy";
+import { botHeaders, botUrl, clientIp } from "@/lib/bot-proxy";
+import { needsCaptcha, TOKEN_HEADER, verifyTurnstile } from "@/lib/turnstile";
 
 // Refreshes the Supabase session cookie and sends signed-out visitors to /login. Data access is still enforced by row-level security.
 export async function proxy(request: NextRequest) {
@@ -9,6 +10,10 @@ export async function proxy(request: NextRequest) {
     // The browser's test call reaches the voice bot through here: no CORS, its address stays server-side, and the secret proves the visitor IP.
     const bot = botUrl();
     if (!bot) return new NextResponse(null, { status: 404 });
+    // Starting a call needs a Turnstile token when TURNSTILE_SECRET_KEY is set; the UI shows reason "captcha" as its own error.
+    const token = request.headers.get(TOKEN_HEADER);
+    if (needsCaptcha(request.method, path) && !(await verifyTurnstile(token, clientIp(request.headers), process.env.TURNSTILE_SECRET_KEY)))
+      return NextResponse.json({ reason: "captcha" }, { status: 403 });
     const headers = botHeaders(request.headers, process.env.BOT_PROXY_SECRET);
     return NextResponse.rewrite(new URL(`${bot}${path.slice(4)}${request.nextUrl.search}`), { request: { headers } });
   }

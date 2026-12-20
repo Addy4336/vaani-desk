@@ -21,7 +21,7 @@ import { renameGreetings, type AgentConfig, type Lang } from "@/lib/agent";
 import { useT, type Key } from "@/lib/i18n";
 
 // a refused voice preview: rate/daily/busy/offline/network reuse the test-call messages; anything else is a plain "preview unavailable"
-const PREVIEW_ERR: Record<CallError, Key> = { rate: "ce_rate", daily: "ce_daily", busy: "ce_busy", offline: "ce_offline", network: "ce_network", mic: "previewErr", start: "previewErr" };
+const PREVIEW_ERR: Record<CallError, Key> = { rate: "ce_rate", daily: "ce_daily", busy: "ce_busy", offline: "ce_offline", network: "ce_network", mic: "previewErr", start: "previewErr", captcha: "previewErr" };
 
 const steps = ["step1", "step2", "step3", "step4"] as const;
 // Service cells wrap long names (textareas) but stay one line of data: Enter does not add a line break.

@@ -17,6 +17,9 @@ describe("botHeaders", () => {
     const none = botHeaders(new Headers(forged), undefined);
     expect(none.has("x-vaani-proxy-secret") || none.has("x-vaani-client-ip")).toBe(false);
   });
+  it("never forwards the Turnstile token to the bot", () => {
+    expect(botHeaders(new Headers({ "x-turnstile-token": "tok" }), "s").has("x-turnstile-token")).toBe(false);
+  });
 });
 
 describe("botUrl", () => {

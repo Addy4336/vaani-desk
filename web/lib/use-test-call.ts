@@ -7,6 +7,8 @@ import type { Lang } from "./agent";
 import type { TestCallProps } from "@/components/test-call-panel";
 import { offerError } from "./call-errors";
 import { fetchIceServers, NGROK_SKIP } from "./ice";
+import { TOKEN_HEADER } from "./turnstile";
+import { turnstileToken } from "./turnstile-client";
 
 type Call = Pick<TestCallProps, "state" | "seconds" | "transcript" | "booking" | "error" | "needsTap">;
 export const idleCall: Call = { state: "idle", seconds: 0, transcript: [] };
@@ -63,8 +65,13 @@ export function useTestCall(slug: string) {
       setCall((c) => ({ ...c, state: "error", error: name === "NotAllowedError" || name === "NotFoundError" ? "mic" : "start" }));
       return;
     }
-    const iceServers = await fetchIceServers();
+    // the bot check (when on) runs beside the ICE fetch; null means it failed or timed out
+    const [token, iceServers] = await Promise.all([turnstileToken().catch(() => null), fetchIceServers()]);
     if (attempt.current !== mine) return;
+    if (token === null) {
+      setCall((c) => ({ ...c, state: "error", error: "captcha" }));
+      return;
+    }
     const pc = new PipecatClient({
       transport: new SmallWebRTCTransport({ iceServers }),
       enableMic: true,
@@ -93,7 +100,7 @@ export function useTestCall(slug: string) {
       void pc.disconnect().catch(() => {});
     }, 15000);
     try {
-      await pc.connect({ webrtcRequestParams: { endpoint: "/bot/api/offer", headers: new Headers(NGROK_SKIP), requestData: { tenant_id: slug } } });
+      await pc.connect({ webrtcRequestParams: { endpoint: "/bot/api/offer", headers: new Headers({ ...NGROK_SKIP, ...(token && { [TOKEN_HEADER]: token }) }), requestData: { tenant_id: slug } } });
     } catch (e) {
       clearTimeout(timer);
       const msg = e instanceof Error ? e.message : String(e);

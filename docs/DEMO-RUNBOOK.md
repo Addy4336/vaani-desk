@@ -8,6 +8,7 @@ Why this shape: docs/BOT-HOSTING.md. The site is on Vercel; the bot runs on this
 3. **`.env`:** also `ENABLE_WEBRTC=1`, `PUBLIC_BASE_URL=https://<NGROK_DOMAIN>`, plus the existing provider keys and `CALLER_HASH_SALT`, `STREAM_TOKEN_SECRET`.
 4. **Proxy secret:** generate a random string once (`[Convert]::ToBase64String((1..32 | % {Get-Random -Max 256}) -as [byte[]])` in PowerShell), set the same `BOT_PROXY_SECRET` in root `.env` and in Vercel env vars, then redeploy. Server-only, never `NEXT_PUBLIC`. `scripts/demo-up.ps1` warns if it is missing from `.env`.
 5. **Vercel:** set `BOT_URL=https://<NGROK_DOMAIN>` and redeploy once. The address never changes, so no further redeploys.
+6. **Turnstile (free bot check before a call):** Cloudflare dashboard, Turnstile, add a widget for the Vercel domain and `localhost`. In Vercel set the site key as `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and the secret as `TURNSTILE_SECRET_KEY` (server-only, never `NEXT_PUBLIC`), then redeploy. Leave both unset to turn the check off. For local dev, Cloudflare's published always-pass test keys work in `web/.env.local`: site key `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA`.
 
 ## 15 minutes before an interview
 - [ ] Laptop on power, sleep disabled, on a stable network.
