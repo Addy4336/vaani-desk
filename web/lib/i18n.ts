@@ -174,6 +174,8 @@ export const en = {
   ce_offline: "It may have just gone offline. Try again in a little while.",
   ce_network_t: "The audio could not connect",
   ce_network: "Your network may be blocking voice calls. Try another Wi-Fi or mobile data, then try again.",
+  ce_captcha_t: "Could not confirm you are a person",
+  ce_captcha: "Reload the page and try again.",
   // calls
   callsFor: "Showing calls to {name}",
   loadingCalls: "Loading calls",
@@ -450,6 +452,8 @@ export const gu: Record<Key, string> = {
   ce_offline: "કદાચ હમણાં જ બંધ થયું. થોડી વાર પછી ફરી પ્રયત્ન કરો.",
   ce_network_t: "અવાજ કનેક્ટ ન થયો",
   ce_network: "તમારું નેટવર્ક વૉઇસ કૉલ રોકતું હોય એવું બને. બીજું Wi-Fi કે મોબાઇલ ડેટા વાપરીને ફરી પ્રયત્ન કરો.",
+  ce_captcha_t: "તમે માણસ છો એ ચકાસી ન શકાયું",
+  ce_captcha: "પેજ ફરી લોડ કરીને ફરી પ્રયત્ન કરો.",
   callsFor: "ફક્ત {name} ના કૉલ",
   loadingCalls: "કૉલ લોડ થાય છે",
   callsErr: "તમારા કૉલ લોડ ન થયા",
