@@ -70,7 +70,6 @@ Honest limit: until Oracle comes through, "talk to it any time" means "while the
 - [ ] Laptop on: a phone on mobile data, signed out, completes a 1-minute Gujarati browser call from the Vercel `/try` page.
 - [ ] Laptop off: `/try` shows "bot offline" within 4 s.
 - [ ] Two different networks get separate rate-limit counts (change 4).
-- [ ] `docs/BUDGET.md` still shows ₹0 for hosting.
 
 ## Sources
 - Hugging Face Spaces: https://huggingface.co/docs/hub/en/spaces-overview

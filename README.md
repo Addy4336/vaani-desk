@@ -85,3 +85,6 @@ GitHub Actions on every push and pull request (`.github/workflows/ci.yml`):
 ## Credits
 - Voice: [Indic Tiny TTS](https://huggingface.co/sulabhkatiyar/indic-tiny-tts-gujarati) by sulabhkatiyar (CC-BY-4.0), trained on the AI4Bharat Rasa dataset (CC-BY-4.0).
 - Speech recognition: Deepgram Nova-3 (running setup); Azure Speech and Sarvam saaras are supported.
+
+## License
+[MIT](LICENSE). The voice model and dataset in Credits have their own licenses.
