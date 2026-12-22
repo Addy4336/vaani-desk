@@ -75,7 +75,7 @@ def test_an_empty_caller_turn_after_the_read_back_does_not_count_as_a_yes(tenant
     monkeypatch.setattr(store, "DB_PATH", str(tmp_path / "t.db"))
     user, assistant, transport, functions, results = _Events(), _Events(), _Events(), {}, []
     transport.input = transport.output = lambda: None
-    llm = SimpleNamespace(register_function=functions.__setitem__, push_frame=lambda f: asyncio.sleep(0))
+    llm = SimpleNamespace(register_function=functions.__setitem__, push_frame=lambda f: asyncio.sleep(0), event_handler=lambda name: lambda f: f)
     for name, fake in {"build_llm": lambda p: llm, "build_stt": lambda t: None, "build_tts": lambda *a: None, "SileroVADAnalyzer": lambda: None,
                        "LLMUserAggregatorParams": lambda **k: None, "LLMContextAggregatorPair": lambda *a, **k: (user, assistant),
                        "Pipeline": lambda p: None, "PipelineWorker": lambda *a, **k: None}.items():
@@ -130,7 +130,7 @@ def _drive_bot(monkeypatch, tenant, tmp_path, body, worker=None):
     monkeypatch.setattr(store, "DB_PATH", str(tmp_path / "t.db"))
     transport = _Events()
     transport.input = transport.output = lambda: None
-    llm = SimpleNamespace(register_function=lambda *a: None, push_frame=lambda f: asyncio.sleep(0))
+    llm = SimpleNamespace(register_function=lambda *a: None, push_frame=lambda f: asyncio.sleep(0), event_handler=lambda name: lambda f: f)
     for name, fake in {"build_llm": lambda p: llm, "build_stt": lambda t: None, "build_tts": lambda *a: None, "SileroVADAnalyzer": lambda: None,
                        "LLMUserAggregatorParams": lambda **k: None, "LLMContextAggregatorPair": lambda *a, **k: (_Events(), _Events()),
                        "Pipeline": lambda p: None, "PipelineWorker": lambda *a, **k: worker}.items():

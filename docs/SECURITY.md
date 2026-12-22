@@ -9,7 +9,7 @@ What protects the public paths today, and what does not.
 - Caller numbers are stored only as an HMAC-SHA256 hash keyed by `CALLER_HASH_SALT`; the bot will not start without a salt unless `APP_ENV` is `dev` or `test`.
 - Dashboard API takes the token in the `Authorization: Bearer` header only. `/docs` and `/openapi.json` are off unless `APP_ENV=dev`.
 - Supabase: row-level security on every table; the service-role key exists only in the bot's environment, never in `web/`. Migration `20261213000000_limits.sql` caps an agent config at 20 KB and an organisation at 10 agents.
-- Transcripts are stored in the `calls` table (needed for the call history) but are not written to logs; logs carry lengths and language labels only.
+- Transcripts are stored in the `calls` table (needed for the call history) but are not written to logs at the default `LOG_LEVEL=INFO`, which carries lengths and language labels only. `LOG_LEVEL=DEBUG` turns on Pipecat's lines, which include what was said.
 
 - Starting a browser call: Cloudflare Turnstile. The web proxy (`web/proxy.ts`) verifies the `x-turnstile-token` header on `POST /bot/api/offer` (and the `/sessions/{id}/` form) with `TURNSTILE_SECRET_KEY` and answers 403 `{"reason":"captcha"}` without forwarding when it is missing or fails; the token is stripped before the bot. Off while `TURNSTILE_SECRET_KEY` is unset. It guards only the proxy: a script that knows the bot's own address (`BOT_URL`) can still post an offer there directly.
 

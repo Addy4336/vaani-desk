@@ -12,6 +12,8 @@ if (-not $env:NGROK_DOMAIN) { throw "Set NGROK_DOMAIN to your ngrok static domai
 if (-not ((Test-Path $envFile) -and (Select-String -Path $envFile -Pattern '^BOT_PROXY_SECRET=.' -Quiet))) {
     Write-Warning "BOT_PROXY_SECRET is not set in .env: visitors will share one rate limit. See docs/DEMO-RUNBOOK.md."
 }
+# Phone calls need the stream address to be this tunnel. A variable set here beats .env (load_dotenv does not override), so .env needs no PUBLIC_BASE_URL.
+$env:PUBLIC_BASE_URL = "https://$env:NGROK_DOMAIN"
 $py = Join-Path $root ".venv\Scripts\python.exe"
 if (-not (Test-Path $py)) { throw "No .venv at $py" }
 
@@ -43,7 +45,7 @@ try {
     Write-Host "Set in Vercel (Project, Settings, Environment Variables), then redeploy once:"
     Write-Host "  BOT_URL=https://$env:NGROK_DOMAIN"
     Write-Host "  BOT_PROXY_SECRET=<the same value as in .env>"
-    Write-Host "Set in .env for phone calls:  PUBLIC_BASE_URL=https://$env:NGROK_DOMAIN"
+    Write-Host "Phone calls: the bot uses https://$env:NGROK_DOMAIN for the stream address (set by this script). In the Plivo console the application's answer URL must be https://$env:NGROK_DOMAIN/answer (POST)."
     Write-Host ""
     Write-Host "Running. Ctrl+C to stop the bot and the tunnel."
     Wait-Process -Id $bot.Id

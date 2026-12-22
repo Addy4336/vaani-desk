@@ -1,0 +1,258 @@
+"""Reply rules, the time-before-booking check and automatic hang-up. Each case below happened, or must never happen, on a call."""
+
+import asyncio
+from types import SimpleNamespace as NS
+
+import pytest
+from pipecat.frames.frames import BotStartedSpeakingFrame, BotStoppedSpeakingFrame, FunctionCallsStartedFrame, UserStartedSpeakingFrame, VADUserStartedSpeakingFrame
+from pipecat.processors.frame_processor import FrameDirection
+
+from app.config import load_tenants
+from app.gate import ConfirmGate
+from app.hangup import AutoHangup, is_closing, sounds_like_goodbye
+from app.lang import CallLanguage
+from app.reply_guard import guard, honest, one_question
+from app.tools import BookingTools
+
+CLOSING = "આભાર, આપનો દિવસ શુભ રહે."
+
+
+def _loop(coro):
+    loop = asyncio.new_event_loop()  # not asyncio's own runner: it clears the global loop other tests rely on
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+
+
+def _chunk(content=None, tool=None):
+    calls = [NS(function=NS(name=tool))] if tool else None
+    return NS(choices=[NS(delta=NS(content=content, tool_calls=calls))])
+
+
+def _say(*chunks):
+    async def run():
+        async def stream():
+            for c in chunks:
+                yield c
+
+        return [c async for c in guard(stream())]
+
+    out = _loop(run())
+    return "".join(c.choices[0].delta.content or "" for c in out), out
+
+
+def test_one_question_per_reply():
+    runaway = ["આપનું પૂરું નામ શું છે? ", "પૂરું નામ કહી શકશો?......... ", "કયા દિવસે?..."]
+    assert _say(*map(_chunk, runaway))[0] == "આપનું પૂરું નામ શું છે?"
+    assert one_question("ઠીક છે... જોઉં છું.") == "ઠીક છે. જોઉં છું."
+
+
+def test_words_beside_a_booking_call_are_not_spoken():
+    text, out = _say(_chunk("તો આદિત્ય, કાલે રાખું?"), _chunk(tool="propose_booking"))
+    assert text == "" and out[1].choices[0].delta.tool_calls  # the call itself still goes through
+    assert _say(_chunk("એક મિનિટ."), _chunk(tool="get_free_slots"))[0] == "એક મિનિટ."
+
+
+def test_no_booking_before_anyone_mentioned_a_time():
+    tenant = next(iter(load_tenants().values()))
+    tools = BookingTools(tenant, "c1", ConfirmGate())
+    tools.hear("મારું નામ આદિત્ય છે")
+    service = tenant.services[0]["name"]
+    assert tools.propose("આદિત્ય", service, tenant.slots[-1], "2099-01-05")["error"] == "time_not_chosen"
+    tools.hear("છ વાગે")
+    assert tools.propose("આદિત્ય", service, tenant.slots[-1], "2099-01-05").get("error") != "time_not_chosen"
+
+
+def test_goodbye_and_closing_words():
+    for said in ["ઓકે.", "ok bye", "ના, આભાર.", "બસ, થેન્ક યુ", "nothing else", "धन्यवाद"]:
+        assert sounds_like_goodbye(said), said
+    for said in ["મારું નામ આદિત્ય", "કાલે સાત વાગે જોઈએ", "what is the price"]:
+        assert not sounds_like_goodbye(said), said
+    assert is_closing(CLOSING) and not is_closing("બીજું કંઈ મદદ કરી શકું?")
+
+
+def _run(steps, caller="ના, આભાર", reply=CLOSING, wait=0.12):
+    """Feed the hang-up what it would hear: frames, pauses in seconds, or "arm" (the agent's reply being complete;
+    it goes first unless listed). Reports whether it hung up."""
+
+    async def run():
+        ended = []
+
+        async def on_hangup():
+            ended.append(True)
+
+        hangup = AutoHangup(on_hangup, after_bye=0.05, without_bye=0.3)
+
+        async def swallow(frame, direction=FrameDirection.DOWNSTREAM):
+            pass
+
+        hangup.push_frame = swallow
+        for step in steps if "arm" in steps else ["arm", *steps]:
+            if step == "arm":
+                hangup.arm(caller, reply)
+            elif isinstance(step, (int, float)):
+                await asyncio.sleep(step)
+            else:
+                await hangup.process_frame(step(), FrameDirection.DOWNSTREAM)
+        await asyncio.sleep(wait)
+        return bool(ended)
+
+    return _loop(run())
+
+
+def test_hangs_up_after_the_goodbye_and_quiet():
+    assert _run([BotStartedSpeakingFrame, 0.1, BotStoppedSpeakingFrame])
+
+
+def test_never_hangs_up_while_the_agent_is_still_speaking():
+    assert not _run([BotStartedSpeakingFrame, 0.15])
+
+
+def test_caller_speaking_again_keeps_the_call():
+    assert not _run([BotStartedSpeakingFrame, UserStartedSpeakingFrame, BotStoppedSpeakingFrame])
+    assert not _run([BotStoppedSpeakingFrame, 0.01, UserStartedSpeakingFrame])
+
+
+def test_the_closing_line_alone_ends_the_call_after_a_longer_wait():
+    assert not _run([], caller="કાલે સાત વાગે")  # still waiting: the caller never said bye
+    assert _run([], caller="કાલે સાત વાગે", wait=0.4)
+    assert not _run([], reply="કયા સમયે આવશો?", wait=0.4)
+    assert not _run([], reply="Good day, how can I help?", wait=0.4)
+
+
+def test_the_reply_completing_mid_speech_does_not_start_the_clock():
+    assert not _run([BotStartedSpeakingFrame, "arm"], wait=0.4)
+    assert not _run([VADUserStartedSpeakingFrame, "arm"], wait=0.4)
+    assert _run([BotStartedSpeakingFrame, "arm", 0.1, BotStoppedSpeakingFrame])
+
+
+def test_gives_up_when_no_model_answers(monkeypatch):
+    from app import hedged_llm
+    from pipecat.services.openai.llm import OpenAILLMService
+
+    async def never(self, context):
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr(OpenAILLMService, "get_chat_completions", never)
+    monkeypatch.setattr(hedged_llm, "GIVE_UP_SECONDS", 0.05)
+    llm = hedged_llm.HedgedLLMService(backup=None, hedge_after=0, api_key="x")
+    with pytest.raises(TimeoutError):
+        _loop(llm.get_chat_completions(None))
+
+
+def _tools(tmp_path):
+    tenant = load_tenants()["dr_shah_dental"]
+    tools = BookingTools(tenant, "c2", ConfirmGate(), str(tmp_path / "t.db"))
+
+    def hear(text):
+        tools.gate.note_user_turn()
+        tools.hear(text)
+
+    def propose(slot):
+        return tools.propose("આદિત્ય", "Check-up and cleaning", slot, "2099-01-05", "gu")
+
+    return tools, hear, propose
+
+
+def test_the_agent_never_picks_the_time_for_the_caller(tmp_path):
+    """The call of 22 Dec 13:50: the model proposed 10:00, then 11:00, to a caller who had only asked what was free."""
+    tools, hear, propose = _tools(tmp_path)
+    hear("તો કાલની જોઈતી હતી અને ટાઈમ તમે કહો")
+    tools.said("તમને કયા દિવસે અને કેટલા વાગ્યે ફાવશે?")  # asking "what time" is not choosing one
+    refused = propose("10:00")
+    assert refused["error"] == "time_not_chosen" and "દસ" in refused["say"] and "અગિયાર" in refused["say"]  # the free times are read out
+    hear("બીજા કોઈ time નહીં?")
+    assert propose("11:00")["error"] == "time_not_chosen"
+    hear("અગિયાર વાગે")
+    assert propose("11:00")["ok"]
+
+
+def test_a_single_offered_time_can_be_accepted_with_yes(tmp_path):
+    tools, hear, propose = _tools(tmp_path)
+    tools.said("કાલે સવારે અગિયાર વાગ્યે ફાવશે?")
+    hear("હા")
+    assert propose("11:00")["ok"]
+
+
+def test_confirm_needs_a_yes_not_just_any_reply(tmp_path):
+    tools, hear, propose = _tools(tmp_path)
+    hear("કાલે 11 વાગે")
+    token = propose("11:00")["token"]
+    for said in ["તમે ટોટલ જેટલા ટાઈમ છે ત્યાં ટાઈમ ફ્રી છે", "ના, રહેવા દો", "બીજો સમય?"]:
+        hear(said)
+        assert tools.confirm(token)["error"] == "caller_did_not_say_yes", said
+    hear("હા, કરી દો.")
+    assert tools.confirm(token)["ok"]
+
+
+def test_by_is_bye_and_the_closing_stays_in_the_call_language():
+    for said in ["By.", "Lend the call please.", "end the call"]:
+        assert sounds_like_goodbye(said), said
+    lang = CallLanguage("gu")
+    assert [lang.hear("By."), lang.hear("By.")] == ["gu", "gu"]
+
+    assert honest("Thank you, have a good day.", "gu", booked=False) == CLOSING
+
+
+def test_the_caller_cannot_cancel_a_booking_while_it_is_being_saved():
+    """The call of 22 Dec 14:22: a second "yes" cancelled confirm_booking mid-write, and the model announced success unprompted by any result."""
+    from app.bot import mute_strategies
+
+    async def run():
+        frame = FunctionCallsStartedFrame(function_calls=[NS(tool_call_id="1", function_name="confirm_booking")])
+        return [await s.process_frame(frame) for s in mute_strategies()]
+
+    assert any(_loop(run()))
+
+
+@pytest.mark.parametrize("said", [
+    "ડૉક્ટરની ડિગ્રી માટે હું ક્લિનિક પર મેસેજ પહોંચાડી દઈશ, તમને સામેથી ફોન આવશે.",  # said in the eval of 22 Dec
+    "અમે તમને પાછો ફોન કરીશું.",
+    "હું તમને SMS મોકલીશ.",
+    "मैं आपका संदेश पहुँचा दूँगी।",
+    "हम आपको वापस कॉल करेंगे।",
+    "The clinic will call you back.",
+    "I will pass on your message.",
+])
+def test_no_promise_that_nothing_keeps(said):
+    heard = honest(said, "gu", booked=False)
+    assert heard != said and "સંપર્ક" in heard
+
+
+@pytest.mark.parametrize("said", [
+    "બરાબર, તમારી અપોઇન્ટમેન્ટ પાક્કી થઈ ગઈ છે.",  # said on 22 Dec with no tool result behind it
+    "તમારું બુકિંગ કન્ફર્મ થઈ ગયું છે.",
+    "आपकी अपॉइंटमेंट पक्की हो गई है।",
+    "Your appointment is confirmed.",
+    "I've booked it for you.",
+])
+def test_booked_is_only_said_when_a_booking_was_saved(said):
+    assert honest(said, "gu", booked=False) == "માફ કરશો, અપોઇન્ટમેન્ટ હજી પાક્કી થઈ નથી. પાક્કી કરું?"
+    assert honest(said, "gu", booked=True) == said
+
+
+@pytest.mark.parametrize("said", [
+    "હા કહેશો તો પાક્કું કરી દઉં.",
+    "શું હું અપોઇન્ટમેન્ટ પાક્કી કરું?",
+    "અપોઇન્ટમેન્ટ હજી બુક થઈ નથી.",
+    "એ સમય બુક થઈ ગયો છે.",
+    "That time is already booked.",
+    "Shall I confirm it?",
+    "અહીંથી મેસેજ મોકલી શકાતો નથી.",
+    "તમે ક્લિનિક પર ફોન કરી શકો છો.",
+    "आप क्लिनिक में संपर्क करें।",
+])
+def test_ordinary_sentences_are_left_alone(said):
+    assert honest(said, "gu", booked=False) == said
+
+
+def test_only_the_false_sentence_is_replaced(tmp_path):
+    tools, hear, propose = _tools(tmp_path)
+    said = tools.check_reply("ફી ડૉક્ટર કહેશે. અમે તમને પાછો ફોન કરીશું.")
+    assert said.startswith("ફી ડૉક્ટર કહેશે. ") and "પાછો ફોન" not in said
+    hear("કાલે 11 વાગે")
+    token = propose("11:00")["token"]
+    hear("હા")
+    assert tools.confirm(token)["ok"]
+    assert tools.check_reply("અપોઇન્ટમેન્ટ પાક્કી થઈ ગઈ છે.") == "અપોઇન્ટમેન્ટ પાક્કી થઈ ગઈ છે."

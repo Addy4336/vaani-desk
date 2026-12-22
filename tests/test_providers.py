@@ -150,7 +150,7 @@ def test_gemini_llm_is_opt_in_and_needs_its_own_key(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
     assert "GEMINI_API_KEY" in services.missing_env() and "GROQ_API_KEY" not in services.missing_env()
     monkeypatch.setenv("GEMINI_API_KEY", "x")
-    assert type(services.build_llm("hi")).__name__ == "GoogleLLMService"
+    assert type(services.build_llm("hi")).__name__ == "HedgedLLMService"  # every model goes through the reply rules
     monkeypatch.setenv("LLM_PROVIDER", "gemni")
     with pytest.raises(ValueError, match="LLM_PROVIDER"):
         services.missing_env()

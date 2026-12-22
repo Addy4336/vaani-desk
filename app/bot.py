@@ -17,21 +17,22 @@ from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair, LLMUserAggregatorParams
 from pipecat.serializers.plivo import PlivoFrameSerializer
-from pipecat.turns.user_mute import MuteUntilFirstBotCompleteUserMuteStrategy
+from pipecat.turns.user_mute import FunctionCallUserMuteStrategy, MuteUntilFirstBotCompleteUserMuteStrategy
 from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
-from pipecat.turns.user_start.vad_user_turn_start_strategy import VADUserTurnStartStrategy
+from pipecat.turns.user_start.min_words_user_turn_start_strategy import MinWordsUserTurnStartStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
 from pipecat.workers.runner import WorkerRunner
 
-from app import store
+from app import phrases, store
 from app.config import Tenant, build_system_prompt
 from app.gate import ConfirmGate
+from app.hangup import AutoHangup
 from app.lang import mix_summary, turn_language
 from app.services import SAMPLE_RATE, build_llm, build_stt, build_tts
 from app.tools import SCHEMAS, BookingTools
 
-MAX_CALL_SECONDS = int(os.getenv("MAX_CALL_SECONDS", "150"))
+MAX_CALL_SECONDS = int(os.getenv("MAX_CALL_SECONDS", "300"))
 END_GRACE_SECONDS = 10
 
 
@@ -49,10 +50,26 @@ def plivo_transport(websocket: WebSocket, stream_id: str, call_id: str) -> FastA
     )
 
 
+def turn_strategies() -> UserTurnStrategies:
+    """When the caller's turn starts and ends. It starts on recognised words, never on sound alone: on a phone line a cough or
+    a click used to cancel the reply being prepared, then leave 5 s of silence while waiting for words that never came."""
+    return UserTurnStrategies(
+        start=[MinWordsUserTurnStartStrategy(min_words=1)],
+        # shortcut: smart-turn v3 has no Gujarati, so a plain pause timer ends the caller's turn; tune the 0.6 s by ear.
+        stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.6)],
+    )
+
+
+def mute_strategies() -> list:
+    """When the caller is not listened to: during the greeting (echo would cut it off), and while a booking step runs
+    (speaking then used to cancel it half-way, after the write, with the model left to guess the result)."""
+    return [MuteUntilFirstBotCompleteUserMuteStrategy(), FunctionCallUserMuteStrategy()]
+
+
 async def deliver(params, result: dict) -> None:
     """Return a tool result. When it carries the exact words to say, speak them straight to TTS and skip the second LLM request
     (TTSSpeakFrame also lands in the context as the assistant turn and in on_assistant_turn_stopped); otherwise let the LLM answer."""
-    say = result.get("say") if result.get("ok") else None
+    say = result.get("say")
     if not say:
         await params.result_callback(result)
         return
@@ -70,6 +87,7 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
     booked = {"done": False}
 
     llm = build_llm(build_system_prompt(tenant))
+    llm.check = tools.check_reply
 
     # Pipecat calls handler(params) only; the LLM's arguments are in params.arguments.
     async def get_free_slots(params):
@@ -90,18 +108,19 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
             await params.llm.push_frame(RTVIServerMessageFrame(data={"type": "booking", "booking": {"name": b["name"], "service": b["service"], "when": f"{b['day']} {b['slot']}"}}))
         await deliver(params, result)
 
+    @llm.event_handler("on_error")
+    async def on_llm_error(processor, error):
+        logger.warning(f"call {call_id} no model answered, asking the caller to repeat")
+        await processor.push_frame(TTSSpeakFrame(phrases.say_again(tools.lang)))
+
     llm.register_function("get_free_slots", get_free_slots)
     llm.register_function("propose_booking", propose_booking)
     llm.register_function("confirm_booking", confirm_booking)
 
     context = LLMContext(tools=SCHEMAS)
     user_agg, assistant_agg = LLMContextAggregatorPair(
-        context, user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer(), user_mute_strategies=[MuteUntilFirstBotCompleteUserMuteStrategy()],
-            # shortcut: smart-turn v3 has no Gujarati, so a plain pause timer ends the caller's turn; tune the 0.8 s by ear.
-            user_turn_strategies=UserTurnStrategies(
-                start=[VADUserTurnStartStrategy()],  # not the transcript start: a late Deepgram result after the turn ended started a phantom turn and stalled the reply 5 s
-                stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.8)],
-            ),
+        context, user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer(), user_mute_strategies=mute_strategies(),
+            user_turn_strategies=turn_strategies(),
         )
     )
 
@@ -120,9 +139,17 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
         text = getattr(message, "content", "") or ""
         if text:
             transcript.append({"role": "agent", "text": text, "lang": turn_language(text)})
+            tools.said(text)
+            if not message.interrupted:
+                hangup.arm(heard[-1] if heard else "", text)
         logger.info(f"call {call_id} bot: {len(text)} chars")
 
-    pipeline = Pipeline([transport.input(), build_stt(tenant), user_agg, llm, build_tts(tenant, sample_rate, phone), transport.output(), assistant_agg])
+    async def hang_up():
+        logger.info(f"call {call_id} conversation over, hanging up")
+        await worker.queue_frames([EndFrame()])  # the phone serializer ends the Plivo call with it
+
+    hangup = AutoHangup(hang_up)
+    pipeline = Pipeline([transport.input(), build_stt(tenant), user_agg, llm, build_tts(tenant, sample_rate, phone), transport.output(), hangup, assistant_agg])
     worker = PipelineWorker(
         pipeline,
         params=PipelineParams(audio_in_sample_rate=sample_rate, audio_out_sample_rate=sample_rate, enable_metrics=True),

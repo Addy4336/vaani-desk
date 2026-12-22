@@ -14,7 +14,7 @@ web
 A self-serve builder for AI phone receptionists. A business picks a template, fills in its details, tests the agent by talking to it in the browser, and the same agent then answers a real Indian phone number. Success: a new account builds a working lab agent in under 10 minutes and talks to it in the browser.
 
 ## Positioning
-Gujarati first, with Hindi and English inside the same call, for Ahmedabad small businesses. The bot follows the caller between languages mid-call and never books without a spoken read-back and a "yes" (a confirm gate in code, not a prompt). Closest rival (Edesy) is quote-only; developer platforms (Sarvam) are not self-serve for shop owners.
+Gujarati first, with Hindi and English inside the same call, for Ahmedabad small businesses. The bot speaks all three (changing language mid-call is not reliable yet) and never books without a spoken read-back and a "yes" (a confirm gate in code, not a prompt). Closest rival (Edesy) is quote-only; developer platforms (Sarvam) are not self-serve for shop owners.
 
 ## Operating Context
 - Builder: web app (Next.js App Router, shadcn/ui, Supabase auth and Postgres in Mumbai). Agent config is stored as `agents.config` jsonb; the voice bot reads it live.

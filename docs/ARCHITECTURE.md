@@ -73,7 +73,7 @@ The browser and the phone use the same `run_bot` pipeline; only the transport (S
    - `propose_booking` stores the details and returns a token that is a hash of exactly those details; the read-back text is spoken straight to TTS.
    - `confirm_booking` succeeds only with the matching token **and** at least one caller turn after the proposal. A new proposal replaces the old one, so details cannot be swapped after the caller said yes.
    - The insert hits `unique (agent_slug, day, slot)` in `bookings`, so two calls cannot take the same slot.
-8. **Hard stop.** After `MAX_CALL_SECONDS` (default 150) the bot queues an end frame, then cancels 10 s later if a provider call is stuck.
+8. **Hard stop.** After `MAX_CALL_SECONDS` (default 300) the bot queues an end frame, then cancels 10 s later if a provider call is stuck.
 9. **Record.** On hang-up the call row gets duration, outcome (`booked`, `timeout` or `answered`), per-language turn counts and the transcript.
 
 The browser path differs at steps 1 to 4: `/api/offer` checks the per-IP hourly limit (`OFFER_LIMIT_PER_HOUR`, default 6), the spend guard keyed `web:<ip>`, and `MAX_WEB_SESSIONS` (default 3), then starts the same `run_bot`.

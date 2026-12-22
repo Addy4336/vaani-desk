@@ -326,9 +326,9 @@ def test_the_call_language_moves_only_after_two_substantive_turns_in_another_lan
 def test_propose_and_confirm_speak_the_call_language_not_the_llm_one(tenants, db):
     gate = ConfirmGate()
     tools = BookingTools(tenants["dr_shah_dental"], "c3", gate, db)
-    tools.hear("I want an appointment tomorrow")
+    tools.hear("I want an appointment tomorrow at ten")  # a booking needs a time to have been mentioned
     assert tools.lang == "gu" and tools.propose("Aditya", "Root canal", "10:00", "2030-01-01", "en")["say"].startswith("તો ")
-    tools.hear("please book it for ten")
+    tools.hear("please book it for eleven")
     r = tools.propose("Aditya", "Root canal", "11:00", "2030-01-01", "gu")
     assert r["say"].startswith("So Aditya")
 

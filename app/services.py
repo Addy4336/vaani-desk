@@ -123,26 +123,50 @@ def build_stt(tenant: Tenant):
     return SarvamSTTService(api_key=os.environ["SARVAM_API_KEY"], settings=SarvamSTTService.Settings(model="saaras:v3"))
 
 
-def build_llm(system_prompt: str):
-    if llm_vendor() == "gemini":  # free AI Studio key, far higher tokens-per-minute than the Groq free tier
-        from pipecat.services.google.llm import GoogleLLMService
+LLM_HEDGE_SECONDS = 1.0  # how long Gemini gets before Groq is asked too
 
-        return GoogleLLMService(
-            api_key=os.environ["GEMINI_API_KEY"],
-            settings=GoogleLLMService.Settings(
-                model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
-                system_instruction=system_prompt,
-                thinking=GoogleLLMService.ThinkingConfig(thinking_level="minimal"),  # no long hidden thinking: it only adds latency here
-            ),
-        )
+
+def _groq_kwargs(system_prompt: str) -> dict:
     from pipecat.services.groq.llm import GroqLLMService
 
-    return GroqLLMService(
+    return dict(
         api_key=os.environ["GROQ_API_KEY"],
         settings=GroqLLMService.Settings(
             model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
             reasoning_effort=os.getenv("GROQ_REASONING_EFFORT", "low"),
             system_instruction=system_prompt,
+        ),
+    )
+
+
+def build_llm(system_prompt: str):
+    """Every choice goes through HedgedLLMService, which applies the reply rules (app/reply_guard.py)."""
+    from app.hedged_llm import HedgedLLMService
+    from pipecat.services.groq.llm import GroqLLMService
+
+    if llm_vendor() == "gemini":
+        # Gemini writes the better Gujarati and has the bigger free quota; Groq (open-weight gpt-oss) answers when Gemini
+        # is slow or down. Groq's free tier is too small to lead: about 8000 tokens a minute and 100 requests a day.
+        return HedgedLLMService(
+            backup=GroqLLMService(**_groq_kwargs(system_prompt)) if os.getenv("GROQ_API_KEY") else None,
+            hedge_after=LLM_HEDGE_SECONDS,
+            api_key=os.environ["GEMINI_API_KEY"],
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+            settings=HedgedLLMService.Settings(
+                model=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
+                system_instruction=system_prompt,
+                extra={"reasoning_effort": "minimal"},
+            ),
+        )
+    return HedgedLLMService(
+        backup=None,
+        hedge_after=0,
+        api_key=os.environ["GROQ_API_KEY"],
+        base_url="https://api.groq.com/openai/v1",
+        settings=HedgedLLMService.Settings(
+            model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
+            system_instruction=system_prompt,
+            extra={"reasoning_effort": os.getenv("GROQ_REASONING_EFFORT", "low")},
         ),
     )
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -18,6 +19,9 @@ from fastapi.responses import HTMLResponse, Response
 from loguru import logger
 
 load_dotenv()
+# Pipecat's DEBUG lines carry what callers say (names included), so they are off unless asked for.
+logger.remove()
+logger.add(sys.stderr, level=os.getenv("LOG_LEVEL", "INFO"))
 
 from app import guard, plivo_xml, store  # noqa: E402
 from app.config import load_tenants, supabase_tenants, tenant_for_number  # noqa: E402

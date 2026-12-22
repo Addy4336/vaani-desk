@@ -17,7 +17,7 @@ services:
       - {key: BOT_PROXY_SECRET, sync: false}
       - {key: PUBLIC_BASE_URL, sync: false}
       - {key: VALIDATE_PLIVO_SIGNATURE, value: "1"}
-      - {key: MAX_CALL_SECONDS, value: "150"}
+      - {key: MAX_CALL_SECONDS, value: "300"}
       - {key: MAX_CALLS_PER_CALLER_PER_DAY, value: "3"}
       - {key: DAILY_MINUTES_CAP, value: "40"}
       - {key: DAILY_WEB_MINUTES_CAP, value: "20"}
