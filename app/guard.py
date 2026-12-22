@@ -13,7 +13,7 @@ from app import store
 
 @dataclass(frozen=True)
 class Limits:
-    max_call_seconds: int = int(os.getenv("MAX_CALL_SECONDS", "150"))
+    max_call_seconds: int = int(os.getenv("MAX_CALL_SECONDS", "300"))
     max_calls_per_caller_per_day: int = int(os.getenv("MAX_CALLS_PER_CALLER_PER_DAY", "3"))
     daily_minutes_cap: float = float(os.getenv("DAILY_MINUTES_CAP", "40"))  # phone calls only
     daily_web_minutes_cap: float = float(os.getenv("DAILY_WEB_MINUTES_CAP", "20"))  # browser sessions, so tests cannot use up the phone line's minutes
