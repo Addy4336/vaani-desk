@@ -51,9 +51,9 @@ export default function TryPage() {
           <p lang="gu" className="hidden text-[15px] opacity-80 lg:block">નમસ્તે · नमस्ते · Hello</p>
         </section>
 
-        <section id="main" className="grid content-start gap-8 px-5 py-8 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(320px,400px)] lg:px-12 lg:py-14">
-          {/* first in the DOM so phones see the call panel before the tips; on lg it is placed in the right column */}
-          <div className="lg:sticky lg:top-14 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[min(640px,calc(100dvh-7rem))]">
+        <section id="main" className="grid content-start gap-8 px-5 py-8 sm:px-8 xl:grid-cols-2 lg:px-12 lg:py-14">
+          {/* first in the DOM so phones see the call panel before the tips; from xl it is placed in the right column (narrower, two columns squash the tips) */}
+          <div className="xl:sticky xl:top-14 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:h-[min(640px,calc(100dvh-7rem))]">
             <TestCallPanel {...call} voiceLabel={t("demoVoice")} onStart={() => void start()} onEnd={() => void end()} onTapToHear={() => void tapToHear()} bot={bot} onRecheck={recheck} />
           </div>
 
