@@ -10,7 +10,7 @@ from pipecat.adapters.schemas.function_schema import FunctionSchema
 from pipecat.adapters.schemas.tools_schema import ToolsSchema
 
 from app import phrases, store
-from app.reply_guard import honest
+from app.reply_guard import honest, spoken_clock
 from app.config import LANGS, Tenant
 from app.gate import ConfirmGate
 from app.lang import CallLanguage
@@ -107,7 +107,7 @@ class BookingTools:
 
     def check_reply(self, text: str) -> str:
         """The code rules on what the model wrote, for this call's language and state."""
-        return honest(text, self.lang, self.booked)
+        return honest(spoken_clock(text, self.lang), self.lang, self.booked)
 
     def _now(self) -> datetime:
         return self.clock(ZoneInfo(self.tenant.timezone))
