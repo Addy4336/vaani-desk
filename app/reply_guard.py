@@ -42,6 +42,19 @@ def one_question(text: str) -> str:
     return text if cut < 0 else text[: cut + 1]
 
 
+# A clock time written in digits on the 24-hour clock ("14 વાગ્યો", "17:00"), with any part-of-day word before it.
+# 1:00 to 7:59 is left alone: it could be either half of the day.
+_CLOCK = re.compile(
+    r"(?:(?:સવારે|બપોરે|સાંજે|રાત્રે|सुबह|दोपहर|शाम|रात) +)?"
+    r"(?<![\d:])(?:(1[3-9]|2[0-3])(?::([0-5]\d))? *(?:વાગ[્ય]\S*?|बजे)(?=[\s.,?!।]|$)"
+    r"|(0?[89]|1\d|2[0-3]):([0-5]\d)(?!\d)(?: *(?:વાગ્\S*?|बजे)(?=[\s.,?!।]|$))?)")
+
+
+def spoken_clock(text: str, lang: str) -> str:
+    """Digit times as the words a person says, so no caller hears "14 o'clock"."""
+    return _CLOCK.sub(lambda m: phrases.spoken_time(f"{int(m[1] or m[3])}:{int(m[2] or m[4] or 0):02d}", lang), text)
+
+
 def honest(text: str, lang: str, booked: bool) -> str:
     """The reply with any false promise replaced, and the closing line in the call's language."""
     if is_closing(text) and "?" not in text and dominant(text, "") != dominant(phrases.closing(lang), ""):

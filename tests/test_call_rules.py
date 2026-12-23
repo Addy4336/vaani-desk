@@ -11,7 +11,7 @@ from app.config import load_tenants
 from app.gate import ConfirmGate
 from app.hangup import AutoHangup, is_closing, sounds_like_goodbye
 from app.lang import CallLanguage
-from app.reply_guard import guard, honest, one_question
+from app.reply_guard import guard, honest, one_question, spoken_clock
 from app.tools import BookingTools
 
 CLOSING = "આભાર, આપનો દિવસ શુભ રહે."
@@ -256,3 +256,13 @@ def test_only_the_false_sentence_is_replaced(tmp_path):
     hear("હા")
     assert tools.confirm(token)["ok"]
     assert tools.check_reply("અપોઇન્ટમેન્ટ પાક્કી થઈ ગઈ છે.") == "અપોઇન્ટમેન્ટ પાક્કી થઈ ગઈ છે."
+
+
+@pytest.mark.parametrize("said,heard", [
+    ("માફ કરશો, 14 વાગ્યો ફ્રી નથી.", "માફ કરશો, બપોરે બે વાગ્યે ફ્રી નથી."),  # heard on a real call
+    ("કાલે સાંજે 17:00 વાગ્યે ફાવશે?", "કાલે સાંજે પાંચ વાગ્યે ફાવશે?"),
+    ("10:00 અથવા 15:30 ફાવશે?", "સવારે દસ વાગ્યે અથવા બપોરે સાડા ત્રણ વાગ્યે ફાવશે?"),
+    ("સાંજે પાંચ વાગ્યે, ₹1500.", "સાંજે પાંચ વાગ્યે, ₹1500."),
+])
+def test_times_are_never_spoken_on_the_24_hour_clock(said, heard):
+    assert spoken_clock(said, "gu") == heard

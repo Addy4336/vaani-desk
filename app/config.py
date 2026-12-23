@@ -14,6 +14,8 @@ import httpx
 import yaml
 from loguru import logger
 
+from app.phrases import spoken_time
+
 LANGS = ("gu", "hi", "en")
 LANG_NAMES = {"gu": "Gujarati", "hi": "Hindi", "en": "English"}
 GU_STYLE = (
@@ -172,7 +174,8 @@ def build_system_prompt(t: Tenant, now: datetime | None = None) -> str:
         f"{now + timedelta(days=1):%Y-%m-%d} and the day after (પરમદિવસે) is {now + timedelta(days=2):%Y-%m-%d}: pass dates to "
         "the tools as YYYY-MM-DD, using exactly these. Never offer a time that has already passed today.\n"
         f"FACTS (only these are true): hours: {t.hours} Services: {services}. {faqs}\n"
-        f"Free appointment times are only: {', '.join(t.slots)}. Never invent prices, doctors, discounts or times.\n"
+        f"Free appointment times are only: {', '.join(f'{s} ({spoken_time(s, t.default_language)})' for s in t.slots)}. "
+        "Say a time only in the words in brackets, never on the 24-hour clock. Never invent prices, doctors, discounts or times.\n"
         "BOOKING: collect the caller's name (always ask for it; never use a placeholder like unknown), the service, and one of the free times. Map what the caller says to the closest listed "
         "service. Then call propose_booking and say nothing to the caller until it returns ok: never read details back or ask "
         "to confirm before that. Always pass language: gu, hi or en, whichever you are speaking to the caller right now. "
