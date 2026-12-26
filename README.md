@@ -46,10 +46,10 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/SECURITY.md](docs
 ## Status
 - **Real phone calls work** on a Plivo India number, in Gujarati, Hindi and English.
 - Browser test calls run the same pipeline.
-- **Latency:** **1.7 to 2.9 s** from the end of the caller's speech to the first bot audio, in a replayed phone call (6 turns of synthetic Gujarati over the phone websocket with bursts of line noise, free tiers, local voice). Real phone calls add network delay, and this is a small sample. It includes the fixed 0.6 s end-of-turn pause. The LLM is the variable step, so a second model is asked when the first is slow.
+- **Latency:** **median about 2.4 s** from the end of the caller's speech to the first bot audio, over 34 replies in simulated phone calls (synthetic Gujarati over the phone websocket with faint line noise, free tiers, mostly the local voice). 30 of the 34 were within 3.1 s; the worst was 4.9 s. Real phone calls add network delay. It includes the fixed 0.6 s end-of-turn pause. The LLM is the variable step, so a second model is asked when the first is slow.
 - **Hosting:** the web app is always on; the bot runs only while my laptop does (a paid always-on host in India is the next step once there is a customer). Oracle's free Mumbai tier had no capacity, and the other free hosts I checked lack a card-free option with enough memory and an India location.
 - Browser calls are guarded by Cloudflare Turnstile and per-IP limits; phone calls by a per-caller daily limit and a hard call-length cap.
-- Known shortcuts are marked `shortcut:` in the code, for example the in-memory per-IP rate limit (per process, resets on restart) and a fixed 0.8 s pause to end a caller's turn.
+- Known shortcuts are marked `shortcut:` in the code, for example the in-memory per-IP rate limit (per process, resets on restart) and a fixed 0.6 s pause to end a caller's turn.
 
 ## Known limits
 - **Language switching mid-call is not reliable.** Speech recognition is fixed to Gujarati for accuracy (it writes Hindi in Gujarati letters), and the model, not code, decides the reply language. A caller should start the call in the language they want. I tried forcing the language per turn with a tag; it behaved worse on real speech and was rolled back.
@@ -77,7 +77,7 @@ npm run dev
 ## Checks
 GitHub Actions on every push and pull request (`.github/workflows/ci.yml`):
 - By hand, with real free-tier models: `python tests/smoke/call_eval.py` runs six scripted calls and checks the booking, question and hang-up rules (text only).
-- `py`: `pytest -q` with fake keys; every provider is stubbed, nothing is called or billed. 159 tests pass locally; 5 Tiny TTS tests are deselected in CI because the ONNX voices in `data/models/` are not in the repo.
+- `py`: `pytest -q` with fake keys; every provider is stubbed, nothing is called or billed. 169 tests pass locally; 5 Tiny TTS tests are deselected in CI because the ONNX voices in `data/models/` are not in the repo.
 - `web`: `npm ci`, `npx next typegen && npx tsc --noEmit`, `npm run lint`, `npm test` (Vitest, 46 tests on `web/lib/*.test.ts`), `npm run build`.
 
 `keepalive.yml` runs daily and reads `agents` once so the free Supabase project is not paused. It needs repository secrets `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (the publishable key, never the service-role key).

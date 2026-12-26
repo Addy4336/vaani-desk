@@ -83,7 +83,7 @@ def test_booking_flow_and_double_booking(tenants, db):
 
 
 def test_unknown_service_rejected(tenants, db):
-    r = BookingTools(tenants["dr_shah_dental"], "c", ConfirmGate(), db).propose("A", "Brain surgery", "17:00")
+    r = BookingTools(tenants["dr_shah_dental"], "c", ConfirmGate(), db).propose("A", "Brain surgery", "17:00", "2030-01-01")
     assert r["error"] == "unknown_service"
 
 
@@ -143,7 +143,7 @@ def test_a_booking_accepts_the_spoken_service_name_and_stores_the_listed_one(ten
     tools = BookingTools(t, "c1", ConfirmGate(), db)
     r = tools.propose("Aditya", "ચેકઅપ અને ક્લીનિંગ", "17:00", "2030-01-01")
     assert r["ok"] and r["read_back"]["service"] == "Check-up and cleaning"
-    assert tools.propose("A", "nonsense", "17:00")["services"] == [s["name"] for s in t.services]
+    assert tools.propose("A", "nonsense", "17:00", "2030-01-01")["services"] == [s["name"] for s in t.services]
     assert "say it as ચેકઅપ અને ક્લીનિંગ" in build_system_prompt(t)
 
 
