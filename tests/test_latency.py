@@ -112,3 +112,22 @@ def test_missing_tool_call_index_is_filled():
     calls = [NS(index=None), NS(index=None)]
     _indexed(NS(choices=[NS(delta=NS(tool_calls=calls))]))
     assert [c.index for c in calls] == [0, 1]
+
+
+def _tool_history(model):
+    from app.hedged_llm import HedgedLLMService
+
+    llm = HedgedLLMService(backup=None, hedge_after=0, api_key="k", settings=HedgedLLMService.Settings(model=model))
+    messages = [{"role": "assistant", "tool_calls": [{"id": "1", "type": "function", "function": {"name": "f", "arguments": "{}"}}]},
+                {"role": "tool", "tool_call_id": "1", "content": "{}"}]
+    return llm.build_chat_completion_params({"messages": messages})["messages"], messages
+
+
+def test_gemini_gets_a_signature_on_earlier_tool_calls_and_the_shared_context_is_left_alone():
+    sent, context = _tool_history("gemini-3.1-flash-lite")
+    assert sent[0]["tool_calls"][0]["extra_content"]["google"]["thought_signature"]  # without it Gemini answers 400
+    assert "extra_content" not in context[0]["tool_calls"][0]  # the backup model reads the same context
+
+
+def test_other_models_get_no_gemini_field():
+    assert "extra_content" not in _tool_history("openai/gpt-oss-120b")[0][0]["tool_calls"][0]

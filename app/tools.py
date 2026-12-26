@@ -71,6 +71,18 @@ def _hours(text: str) -> set[int]:
     return digits | {_HOUR_WORDS[w] for word in words for w in (word, word if word == "છે" else word.removesuffix("ે")) if w in _HOUR_WORDS}  # દસે = at ten; છે is "is", not six
 
 
+_DAY = r"(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?\b"
+_DAYS = rf"{_DAY}(?:\s*(?:and|&)\s*{_DAY})*"  # not a comma: "Closed Monday, Sunday 7 to 1" leaves Sunday open
+
+
+def _closed_days(hours: str) -> set[int]:
+    """Weekdays (Monday is 0) that the opening hours call closed: "Closed Sunday" or "Sunday closed"."""
+    # shortcut: English wording only, and no ranges or "Mon to Sat" read as closing Sunday; add a closed-days field to the agent form when that is not enough
+    found = re.findall(rf"\bclosed\s*(?:on\s+|:\s*)?({_DAYS})|\b({_DAYS})\s*(?:is\s+|are\s+|:\s*)?closed", hours.lower())
+    names = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    return {names.index(d[:3]) for pair in found for d in re.findall(_DAY, " ".join(pair))}
+
+
 def _is_yes(text: str) -> bool:
     words = set(_words(text))
     return "?" not in text and bool(words & _YES) and not words & _NO
@@ -123,6 +135,8 @@ class BookingTools:
             return "", {"ok": False, "error": "invalid_date", "next": "That date does not exist. Ask the caller which date they want."}
         if day < self._today():
             return day, {"ok": False, "error": "date_in_past", "next": "That date has already passed. Ask the caller for a date from today on."}
+        if date.fromisoformat(day).weekday() in _closed_days(self.tenant.hours):
+            return day, {"ok": False, "error": "closed_that_day", "next": "The business is closed that day. Tell the caller and ask for another day."}
         return day, None
 
     def _gone(self, day: str, slot: str) -> bool:

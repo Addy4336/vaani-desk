@@ -63,6 +63,16 @@ class HedgedLLMService(OpenAILLMService):
         self.check = None  # the call's rule on the reply's words; set per call
         self._hedge_after = hedge_after
 
+    def build_chat_completion_params(self, params_from_context):
+        """Gemini answers 400 when an earlier tool call comes back without the signature it sent, and Pipecat drops it.
+        This is Google's documented value for that case; other models do not get the field."""
+        params = super().build_chat_completion_params(params_from_context)
+        if self._settings.model.startswith("gemini"):
+            signed = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+            params["messages"] = [{**m, "tool_calls": [{**c, "extra_content": signed} for c in m["tool_calls"]]} if m.get("tool_calls") else m
+                                  for m in params["messages"]]  # copies: the backup model reads the same context
+        return params
+
     async def get_chat_completions(self, context):
         """Every reply goes through the reply rules, whichever model wrote it."""
         if self._backup is None:

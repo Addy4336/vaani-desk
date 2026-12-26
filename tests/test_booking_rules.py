@@ -1,5 +1,6 @@
 import asyncio
 import threading
+from dataclasses import replace
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -22,13 +23,13 @@ def frozen(y, mo, d, h, mi):
 
 
 def test_past_slot_today_and_past_date_are_refused(tenant, tmp_path):
-    tools = BookingTools(tenant, "c1", ConfirmGate(), str(tmp_path / "t.db"), clock=frozen(2026, 12, 13, 15, 30))
+    tools = BookingTools(tenant, "c1", ConfirmGate(), str(tmp_path / "t.db"), clock=frozen(2026, 12, 14, 15, 30))
     free = tools.free_slots()["free"]
     assert "10:00" not in free and "15:30" not in free and "17:00" in free
     assert tools.propose("Ravi", "Root canal", "10:00")["error"] == "slot_not_free"
-    assert tools.propose("Ravi", "Root canal", "17:00", "2026-12-12")["error"] == "date_in_past"
-    assert tools.free_slots("2026-12-12")["error"] == "date_in_past"
-    assert tools.propose("Ravi", "Root canal", "10:00", "2026-12-14")["ok"]
+    assert tools.propose("Ravi", "Root canal", "17:00", "2026-12-13")["error"] == "date_in_past"
+    assert tools.free_slots("2026-12-13")["error"] == "date_in_past"
+    assert tools.propose("Ravi", "Root canal", "10:00", "2026-12-15")["ok"]
 
 
 def test_a_date_that_does_not_exist_is_refused_not_crashed(tenant, tmp_path):
@@ -105,24 +106,24 @@ def test_unpadded_morning_slot_counts_as_passed_in_the_afternoon(tenant, tmp_pat
     from dataclasses import replace
 
     t = replace(tenant, slots=("9:00", "17:00"))
-    tools = BookingTools(t, "c1", ConfirmGate(), str(tmp_path / "t.db"), clock=frozen(2026, 12, 13, 14, 30))
+    tools = BookingTools(t, "c1", ConfirmGate(), str(tmp_path / "t.db"), clock=frozen(2026, 12, 14, 14, 30))
     assert tools.free_slots()["free"] == ["17:00"]
 
 
 @pytest.mark.parametrize("lang,word", [("gu", "સમય"), ("hi", "समय"), ("en", "passed")])
 def test_confirm_refuses_a_slot_that_passed_while_the_caller_was_deciding(tenant, tmp_path, lang, word):
-    now = [datetime(2026, 12, 13, 16, 50)]
+    now = [datetime(2026, 12, 14, 16, 50)]
     db = str(tmp_path / "t.db")
     g = ConfirmGate()
     tools = BookingTools(tenant, "c1", g, db, clock=lambda tz: now[0].replace(tzinfo=tz))
     tools.lang = lang
-    r = tools.propose("Ravi", "Root canal", "17:00", "2026-12-13")
+    r = tools.propose("Ravi", "Root canal", "17:00", "2026-12-14")
     assert r["ok"]
     g.note_user_turn()
-    now[0] = datetime(2026, 12, 13, 17, 5)  # the caller took 15 minutes to say yes
+    now[0] = datetime(2026, 12, 14, 17, 5)  # the caller took 15 minutes to say yes
     out = tools.confirm(r["token"])
     assert out["ok"] is False and out["error"] == "slot_passed" and word in out["next"]
-    assert "17:00" in store.free_slots(tenant.slots, tenant.id, "2026-12-13", db)  # nothing was booked
+    assert "17:00" in store.free_slots(tenant.slots, tenant.id, "2026-12-14", db)  # nothing was booked
 
 
 def _drive_bot(monkeypatch, tenant, tmp_path, body, worker=None):
@@ -183,14 +184,14 @@ def test_confirm_refuses_when_the_day_rolled_past_midnight_while_the_caller_was_
     from dataclasses import replace
 
     t = replace(tenant, slots=("23:59",))
-    now, db, g = [datetime(2026, 12, 13, 23, 58)], str(tmp_path / "t.db"), ConfirmGate()
+    now, db, g = [datetime(2026, 12, 14, 23, 58)], str(tmp_path / "t.db"), ConfirmGate()
     tools = BookingTools(t, "c1", g, db, clock=lambda tz: now[0].replace(tzinfo=tz))
-    r = tools.propose("Ravi", "Root canal", "23:59", "2026-12-13")
+    r = tools.propose("Ravi", "Root canal", "23:59", "2026-12-14")
     assert r["ok"]
     g.note_user_turn()
-    now[0] = datetime(2026, 12, 14, 0, 1)  # new day: the time 23:59 is "ahead" of 00:01, so only the day check catches it
+    now[0] = datetime(2026, 12, 15, 0, 1)  # new day: the time 23:59 is "ahead" of 00:01, so only the day check catches it
     assert tools.confirm(r["token"])["error"] == "slot_passed"
-    assert "23:59" in store.free_slots(t.slots, t.id, "2026-12-13", db)  # nothing was booked
+    assert "23:59" in store.free_slots(t.slots, t.id, "2026-12-14", db)  # nothing was booked
 
 
 def test_two_concurrent_confirms_of_one_token_give_one_success_not_slot_taken(tenant, tmp_path):
@@ -212,11 +213,25 @@ def test_two_concurrent_confirms_of_one_token_give_one_success_not_slot_taken(te
             self._turns = v
 
     g, db, out = Racy(), str(tmp_path / "t.db"), []
-    tools = BookingTools(tenant, "c1", g, db, clock=frozen(2026, 12, 13, 9, 0))
-    r = tools.propose("Ravi", "Root canal", "17:00", "2026-12-13")
+    tools = BookingTools(tenant, "c1", g, db, clock=frozen(2026, 12, 14, 9, 0))
+    r = tools.propose("Ravi", "Root canal", "17:00", "2026-12-14")
     g.note_user_turn()  # note_user_turn reads the property too: re-arm the barrier for the two confirms
     g.barrier = threading.Barrier(2)
     threads = [threading.Thread(target=lambda: out.append(tools.confirm(r["token"]))) for _ in range(2)]
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert sorted(o.get("error", "ok") for o in out) == ["nothing_to_confirm", "ok"]
+
+
+@pytest.mark.parametrize("hours", ["Monday to Saturday, 10 AM to 7 PM. Closed Sunday.", "Mon to Sat 10:00 to 13:30, Sunday closed", "Closed on Saturdays and Sundays."])
+def test_a_day_the_business_is_closed_cannot_be_booked(tenant, tmp_path, hours):
+    tools = BookingTools(replace(tenant, hours=hours), "c1", ConfirmGate(), str(tmp_path / "t.db"), clock=frozen(2026, 12, 26, 9, 0))  # a Saturday
+    assert tools.propose("Ravi", "Root canal", "10:00", "2026-12-27")["error"] == "closed_that_day"
+    assert tools.free_slots("2026-12-27")["error"] == "closed_that_day"
+    assert tools.propose("Ravi", "Root canal", "10:00", "2026-12-28")["ok"]
+
+
+def test_shorter_hours_on_a_day_do_not_close_it(tenant, tmp_path):
+    t = replace(tenant, hours="Closed Monday, Sunday 7:00 to 13:00")
+    tools = BookingTools(t, "c1", ConfirmGate(), str(tmp_path / "t.db"), clock=frozen(2026, 12, 26, 9, 0))
+    assert tools.propose("Ravi", "Root canal", "10:00", "2026-12-27")["ok"]
