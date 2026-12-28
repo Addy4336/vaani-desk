@@ -8,9 +8,11 @@ GET      /health, /api/calls, /api/bookings (Authorization: Bearer DASHBOARD_TOK
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -23,8 +25,8 @@ load_dotenv()
 logger.remove()
 logger.add(sys.stderr, level=os.getenv("LOG_LEVEL", "INFO"))
 
-from app import guard, plivo_xml, store  # noqa: E402
-from app.config import load_tenants, supabase_tenants, tenant_for_number  # noqa: E402
+from app import guard, plivo_xml, store, tiny_tts  # noqa: E402
+from app.config import LANGS, load_tenants, supabase_tenants, tenant_for_number  # noqa: E402
 
 dev = os.getenv("APP_ENV") == "dev"
 app = FastAPI(title="VaaniDesk", docs_url="/docs" if dev else None, redoc_url="/redoc" if dev else None, openapi_url="/openapi.json" if dev else None)
@@ -34,13 +36,12 @@ XML = "application/xml"
 
 async def current_tenants() -> dict:
     """Agents as they are now: Supabase (cached a few seconds) when configured, else tenants.yaml."""
-    import asyncio
-
     return await asyncio.to_thread(supabase_tenants) or tenants
 
-if os.getenv("TTS_PROVIDER") == "tiny":
-    from app import tiny_tts
+# The language menu of a phone call, keys 1 to 3 in this order; each line is spoken by the voice of its own language.
+MENU = {"gu": "ગુજરાતી માટે એક દબાવો.", "hi": "हिन्दी के लिए दो दबाएँ।", "en": "For English, press three."}
 
+if os.getenv("TTS_PROVIDER") == "tiny":
     tiny_tts.warm(tenants.values())
 
 @app.on_event("startup")
@@ -48,8 +49,6 @@ async def _preload() -> None:
     """The first call after a start otherwise waits about 7 s (measured on a real call) for these imports, in silence."""
     if os.getenv("WARM_ON_START", "1") != "1":
         return
-    import asyncio
-
     from app import services
 
     def load() -> None:
@@ -58,6 +57,8 @@ async def _preload() -> None:
 
         try:
             services.preload(tenants)
+            for voice, lang in [(v, lang) for v in {t.voice for t in tenants.values()} for lang in MENU if tiny_tts.available(lang)]:
+                tiny_tts.wav_8k(lang, voice, MENU[lang])  # Plivo fetches these while the caller waits
         except Exception as e:  # a missing key must not stop the server: calls report it by name
             logger.warning(f"preload skipped: {e}")
 
@@ -100,6 +101,15 @@ async def health():
     return {"ok": True, "agents": len(await current_tenants())}  # a count only: slugs would list our customers
 
 
+@app.get("/menu/{voice}/{lang}.wav")
+async def menu_prompt(voice: str, lang: str):
+    """One line of the language menu, for Plivo to play. Fixed text, synthesised once per process."""
+    if lang not in MENU or voice not in tiny_tts.VOICES:
+        raise HTTPException(status_code=404)
+    return Response(await asyncio.to_thread(tiny_tts.wav_8k, lang, voice, MENU[lang]), media_type="audio/wav")
+
+
+@app.api_route("/answer/menu", methods=["GET", "POST"])
 @app.api_route("/answer", methods=["GET", "POST"])
 async def answer(request: Request):
     p = await _params(request)
@@ -116,6 +126,8 @@ async def answer(request: Request):
             logger.warning("rejected /answer: bad Plivo signature")
             raise HTTPException(status_code=403, detail="invalid signature")
 
+    if p.get("Event") == "Hangup":  # the Plivo application's hangup URL is this one too: nothing to answer
+        return Response('<?xml version="1.0" encoding="UTF-8"?><Response/>', media_type=XML)
     to, caller, call_uuid = p.get("To", ""), p.get("From", ""), p.get("CallUUID", "")
     if missing := missing_config():
         logger.error(f"refused call {call_uuid}: missing env {', '.join(missing)}")
@@ -130,8 +142,14 @@ async def answer(request: Request):
         return Response(plivo_xml.speak_xml("Sorry, we are unable to take your call right now. Please try again later."), media_type=XML)
 
     digits = "".join(c for c in caller if c.isdigit())
-    token = plivo_xml.make_token(token_secret(), tenant.id, store.caller_hash(caller), digits[-4:], call_uuid)
-    return Response(plivo_xml.stream_xml(plivo_xml.ws_url(public_base(request), token)), media_type=XML)
+    chosen = dict(zip("123", LANGS)).get(p.get("Digits", ""), "")
+    token = plivo_xml.make_token(token_secret(), tenant.id, store.caller_hash(caller), digits[-4:], call_uuid, lang=chosen)
+    stream = plivo_xml.ws_url(public_base(request), token)
+    if request.url.path == "/answer" and all(tiny_tts.available(lang) for lang in LANGS):
+        base = public_base(request)
+        prompts = [f"{base}/menu/{tenant.voice}/{lang}.wav" for lang in LANGS]
+        return Response(plivo_xml.menu_xml(f"{base}/answer/menu", prompts, stream), media_type=XML)
+    return Response(plivo_xml.stream_xml(stream), media_type=XML)
 
 
 def token_secret() -> str:
@@ -157,6 +175,7 @@ async def ws(websocket: WebSocket, token: str):
     from app.bot import plivo_transport, run_bot
 
     call_id = data.get("call_id") or claims["u"]
+    tenant = replace(tenant, default_language=claims.get("g") or tenant.default_language, fixed_language=True)
     await run_bot(plivo_transport(websocket, data["stream_id"], call_id), call_id, tenant, claims["c"], claims["l"], phone=True)
 
 

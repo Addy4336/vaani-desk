@@ -9,7 +9,7 @@ from pipecat.processors.frame_processor import FrameDirection
 
 from app.config import load_tenants
 from app.gate import ConfirmGate
-from app.hangup import AutoHangup, is_closing, sounds_like_goodbye
+from app.hangup import AutoHangup, is_closing, says_bye
 from app.lang import CallLanguage
 from app.reply_guard import guard, honest, one_question, spoken_clock
 from app.tools import BookingTools
@@ -64,17 +64,17 @@ def test_no_booking_before_anyone_mentioned_a_time():
     assert tools.propose("આદિત્ય", service, tenant.slots[-1], "2099-01-05").get("error") != "time_not_chosen"
 
 
-def test_goodbye_and_closing_words():
-    for said in ["ઓકે.", "ok bye", "ના, આભાર.", "બસ, થેન્ક યુ", "nothing else", "धन्यवाद"]:
-        assert sounds_like_goodbye(said), said
-    for said in ["મારું નામ આદિત્ય", "કાલે સાત વાગે જોઈએ", "what is the price"]:
-        assert not sounds_like_goodbye(said), said
+def test_bye_and_closing_words():
+    for said in ["Bye.", "By.", "ok bye", "बाय", "આવજો.", "ના, બસ. આવજો", "Lend the call please.", "end the call"]:
+        assert says_bye(said), said
+    for said in ["ના, આભાર.", "No.", "yes", "મારું નામ આદિત્ય", "I will come by five in the evening", "what is the price"]:
+        assert not says_bye(said), said
     assert is_closing(CLOSING) and not is_closing("બીજું કંઈ મદદ કરી શકું?")
 
 
-def _run(steps, caller="ના, આભાર", reply=CLOSING, wait=0.12):
-    """Feed the hang-up what it would hear: frames, pauses in seconds, or "arm" (the agent's reply being complete;
-    it goes first unless listed). Reports whether it hung up."""
+def _run(steps, wait=0.15):
+    """Feed the hang-up what it would get: frames, pauses in seconds, "arm" (a closing reply is complete) or "bye" (the
+    caller said it). Counts the hang-ups."""
 
     async def run():
         ended = []
@@ -82,49 +82,64 @@ def _run(steps, caller="ના, આભાર", reply=CLOSING, wait=0.12):
         async def on_hangup():
             ended.append(True)
 
-        hangup = AutoHangup(on_hangup, after_bye=0.05, without_bye=0.3)
+        hangup = AutoHangup(on_hangup, grace=0.05, latest=0.4)
 
         async def swallow(frame, direction=FrameDirection.DOWNSTREAM):
             pass
 
         hangup.push_frame = swallow
-        for step in steps if "arm" in steps else ["arm", *steps]:
+        for step in steps:
             if step == "arm":
-                hangup.arm(caller, reply)
+                hangup.arm(CLOSING)
+            elif step == "bye":
+                hangup.bye()
             elif isinstance(step, (int, float)):
                 await asyncio.sleep(step)
             else:
                 await hangup.process_frame(step(), FrameDirection.DOWNSTREAM)
         await asyncio.sleep(wait)
-        return bool(ended)
+        return len(ended)
 
     return _loop(run())
 
 
-def test_hangs_up_after_the_goodbye_and_quiet():
-    assert _run([BotStartedSpeakingFrame, 0.1, BotStoppedSpeakingFrame])
+def test_the_call_ends_once_the_closing_has_played():
+    assert _run([BotStartedSpeakingFrame, "arm", BotStoppedSpeakingFrame]) == 1
+    assert _run([BotStartedSpeakingFrame, BotStoppedSpeakingFrame, "arm"]) == 1
+    assert _run([BotStartedSpeakingFrame, "arm"]) == 0  # still speaking
 
 
-def test_never_hangs_up_while_the_agent_is_still_speaking():
-    assert not _run([BotStartedSpeakingFrame, 0.15])
+def test_nothing_the_caller_does_keeps_a_finished_call_open():
+    """The calls of 29 Dec: a last "yes", line noise, or speech after the closing left the line open."""
+    assert _run(["arm", UserStartedSpeakingFrame]) == 1
+    assert _run([VADUserStartedSpeakingFrame, "arm"]) == 1  # a voice detector that never reports the end
 
 
-def test_caller_speaking_again_keeps_the_call():
-    assert not _run([BotStartedSpeakingFrame, UserStartedSpeakingFrame, BotStoppedSpeakingFrame])
-    assert not _run([BotStoppedSpeakingFrame, 0.01, UserStartedSpeakingFrame])
+def test_after_bye_the_agent_gets_to_say_goodbye_first():
+    assert _run(["bye"]) == 0  # the closing has not been spoken yet
+    assert _run(["bye", BotStartedSpeakingFrame, BotStoppedSpeakingFrame]) == 1
+    assert _run(["bye"], wait=0.5) == 1  # the model never answered
 
 
-def test_the_closing_line_alone_ends_the_call_after_a_longer_wait():
-    assert not _run([], caller="કાલે સાત વાગે")  # still waiting: the caller never said bye
-    assert _run([], caller="કાલે સાત વાગે", wait=0.4)
-    assert not _run([], reply="કયા સમયે આવશો?", wait=0.4)
-    assert not _run([], reply="Good day, how can I help?", wait=0.4)
+def test_the_call_ends_by_the_deadline_and_only_once():
+    assert _run(["arm", BotStartedSpeakingFrame], wait=0.5) == 1
+    assert _run(["bye", "arm", "bye", BotStartedSpeakingFrame, BotStoppedSpeakingFrame], wait=0.5) == 1
 
 
-def test_the_reply_completing_mid_speech_does_not_start_the_clock():
-    assert not _run([BotStartedSpeakingFrame, "arm"], wait=0.4)
-    assert not _run([VADUserStartedSpeakingFrame, "arm"], wait=0.4)
-    assert _run([BotStartedSpeakingFrame, "arm", 0.1, BotStoppedSpeakingFrame])
+def test_a_question_or_a_greeting_does_not_end_the_call():
+    async def run(reply):
+        ended = []
+
+        async def on_hangup():
+            ended.append(True)
+
+        hangup = AutoHangup(on_hangup, grace=0.02, latest=0.05)
+        hangup.arm(reply)
+        await asyncio.sleep(0.1)
+        return ended
+
+    for reply in ["કયા સમયે આવશો?", "Good day, how can I help?"]:
+        assert not _loop(run(reply)), reply
 
 
 def test_gives_up_when_no_model_answers(monkeypatch):
@@ -189,7 +204,7 @@ def test_confirm_needs_a_yes_not_just_any_reply(tmp_path):
 
 def test_by_is_bye_and_the_closing_stays_in_the_call_language():
     for said in ["By.", "Lend the call please.", "end the call"]:
-        assert sounds_like_goodbye(said), said
+        assert says_bye(said), said
     lang = CallLanguage("gu")
     assert [lang.hear("By."), lang.hear("By.")] == ["gu", "gu"]
 

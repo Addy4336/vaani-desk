@@ -6,13 +6,16 @@ Rasa (CC-BY-4.0). Credit both when you show or ship this. Put each model in data
 
 import asyncio
 import functools
+import io
 import re
 import sys
+import wave
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import soxr
 from loguru import logger
 
 from app.lang import dominant
@@ -62,6 +65,21 @@ def _render(tts, voice: str, text: str) -> bytes:
 
 def available(lang: str) -> bool:
     return (MODEL_ROOT / f"indic-tiny-tts-{LANG_DIR[lang]}" / "onnx").is_dir()
+
+
+@functools.lru_cache(maxsize=8)
+def wav_8k(lang: str, voice: str, text: str) -> bytes:
+    """One line as an 8 kHz WAV, what a phone line carries."""
+    tts = _load(lang)
+    x = np.frombuffer(_render(tts, voice, text), np.int16)
+    x = soxr.resample(x, tts.sample_rate, 8000)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(x.tobytes())
+    return buf.getvalue()
 
 
 def warm(tenants) -> None:
