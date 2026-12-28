@@ -66,6 +66,7 @@ class Tenant:
     faqs: tuple[dict, ...]
     greeting: dict = field(default_factory=dict)
     voice: str = "male"  # male or female, picked at setup (Tiny and Azure voices; Sarvam/Google use their own voice setting)
+    fixed_language: bool = False  # the caller picked default_language for this call: nothing heard on it may change it
 
     def greeting_for(self, lang: str) -> str:
         return self.greeting.get(lang) or self.greeting.get(self.default_language) or f"Hello, this is {self.name}."
@@ -164,6 +165,29 @@ def tenant_for_number(tenants: dict[str, Tenant], dialled: str) -> Tenant | None
     return None
 
 
+def _language(t: Tenant) -> str:
+    name = LANG_NAMES[t.default_language]
+    regional = ("Gujarati callers may use regional words and accents (Kathiyawadi, Surti, Charotari, Kutchi-influenced): "
+                "understand them as standard Gujarati, reply in plain polite Gujarati, and if a regional word could change "
+                "the meaning of a booking detail, ask the caller to repeat it.\n")
+    if t.fixed_language:
+        return (f"LANGUAGE: the caller chose {name} for this call. Speak only {name}, in its own script, for the whole call, "
+                f"even if a few words seem to be another language. The speech-to-text writes in {name} letters, so English words can "
+                "arrive transliterated. If you cannot make out what was said, ask the caller to say it again; never guess a name, "
+                "service or time.\n" + (regional if t.default_language == "gu" else ""))
+    return (
+        "LANGUAGE: callers mix Gujarati, Hindi and English, and may switch at any moment. The speech-to-text always writes "
+        f"in {name} letters, so Hindi words can arrive in {name} letters and English words can arrive as "
+        "transliterated or Latin text: judge the language by the words, never by the script. "
+        f"The call starts in {name} and stays in its current language, written in that language's own script "
+        "(Hindi in Devanagari, English in Latin letters). A short yes, no, okay, correct or thank-you never counts. "
+        "If the caller says one sentence in another language, still answer in the call's language. "
+        "If they say two such sentences in a row, switch to that language and stay in it until the same happens again. "
+        "Example: 'મુઝે કલ આના હૈ' is Hindi: once, answer in the call's language; twice in a row, answer in Hindi. "
+        "Say numbers and times in that language. " + regional + f"If you are unsure, use {name}.\n"
+    )
+
+
 def build_system_prompt(t: Tenant, now: datetime | None = None) -> str:
     now = now or datetime.now(ZoneInfo(t.timezone))
     tomorrow, day_after = _NEXT_DAYS[t.default_language]
@@ -177,19 +201,7 @@ def build_system_prompt(t: Tenant, now: datetime | None = None) -> str:
         "gu 'આભાર, આપનો દિવસ શુભ રહે.', hi 'धन्यवाद, आपका दिन शुभ हो।', en 'Thank you, have a good day.' Never a bare thank-you or namaste. "
         "If the caller says they need nothing else, or says bye or thanks to finish, reply with only that closing sentence, "
         "word for word: the call then ends by itself.\n"
-        "LANGUAGE: callers mix Gujarati, Hindi and English, and may switch at any moment. The speech-to-text always writes "
-        f"in {LANG_NAMES[t.default_language]} letters, so Hindi words can arrive in {LANG_NAMES[t.default_language]} letters and English words can arrive as "
-        "transliterated or Latin text: judge the language by the words, never by the script. "
-        f"The call starts in {LANG_NAMES[t.default_language]} and stays in its current language, written in that language's own script "
-        "(Hindi in Devanagari, English in Latin letters). A short yes, no, okay, correct or thank-you never counts. "
-        "If the caller says one sentence in another language, still answer in the call's language. "
-        "If they say two such sentences in a row, switch to that language and stay in it until the same happens again. "
-        "Example: 'મુઝે કલ આના હૈ' is Hindi: once, answer in the call's language; twice in a row, answer in Hindi. "
-        "Say numbers and times in that language. "
-        "Gujarati callers may use regional words and accents (Kathiyawadi, Surti, Charotari, Kutchi-influenced): "
-        "understand them as standard Gujarati, reply in plain polite Gujarati, and if a regional word could change "
-        "the meaning of a booking detail, ask the caller to repeat it.\n"
-        f"If you are unsure, use {LANG_NAMES[t.default_language]}.\n"
+        + _language(t)
         + _writing(t)
         + f"NOW: it is {now:%A %d %B %Y, %H:%M} in {t.timezone}. Today is {now:%Y-%m-%d}, tomorrow{tomorrow} is "
         f"{now + timedelta(days=1):%Y-%m-%d} and the day after{day_after} is {now + timedelta(days=2):%Y-%m-%d}: pass dates to "

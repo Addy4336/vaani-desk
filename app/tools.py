@@ -110,7 +110,8 @@ class BookingTools:
 
     def hear(self, text: str) -> None:
         """Called by the bot for each caller turn."""
-        self.lang = self.call_lang.hear(text)
+        if not self.tenant.fixed_language:  # noise on a phone line read as Hindi or English and flipped a chosen language
+            self.lang = self.call_lang.hear(text)
         self.caller_last = text
         self.caller_hours |= _hours(text)
         self.caller_words |= set(_words(text))
@@ -148,7 +149,7 @@ class BookingTools:
     def _day(self, given: str | None) -> tuple[str, dict | None]:
         """The day as YYYY-MM-DD, or an error the LLM can relay when it is not a real date or has passed."""
         try:
-            day = date.fromisoformat(given).isoformat() if given else self._today()  # normalised, so one day is one key in the unique index
+            day = date.fromisoformat(given.strip(" ,.;")).isoformat() if given else self._today()  # normalised, so one day is one key in the unique index
         except ValueError:
             return "", {"ok": False, "error": "invalid_date", "next": "That date does not exist. Ask the caller which date they want."}
         if day < self._today():

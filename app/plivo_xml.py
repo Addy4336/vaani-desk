@@ -10,6 +10,18 @@ import time
 from xml.sax.saxutils import escape, quoteattr
 
 
+def menu_xml(action_url: str, prompt_urls: list[str], ws_url: str) -> str:
+    """Press a key for the language; with no press the call goes on to the stream in the agent's own language."""
+    # executionTimeout may count the playback too, so it covers the three prompts (about 6 s) and time to press
+    plays = "".join(f"<Play>{escape(u)}</Play>" for u in prompt_urls)
+    stream = stream_xml(ws_url).split("<Response>", 1)[1]
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?><Response>'
+        f'<GetInput action={quoteattr(action_url)} method="POST" inputType="dtmf" numDigits="1" executionTimeout="12">{plays}</GetInput>'
+        + stream
+    )
+
+
 def stream_xml(ws_url: str) -> str:
     """Bidirectional stream, 8 kHz mu-law. The URL carries a signed, short-lived call token."""
     return (
@@ -19,9 +31,9 @@ def stream_xml(ws_url: str) -> str:
     )
 
 
-def make_token(secret: str, tenant: str, caller_hash: str, caller_tail: str, call_uuid: str, ttl: int = 120, now: float | None = None) -> str:
+def make_token(secret: str, tenant: str, caller_hash: str, caller_tail: str, call_uuid: str, ttl: int = 120, now: float | None = None, lang: str = "") -> str:
     """Signed call token for the websocket path: only /answer can mint one, so /ws cannot be used directly."""
-    payload = base64.urlsafe_b64encode(json.dumps({"t": tenant, "c": caller_hash, "l": caller_tail, "u": call_uuid, "e": int((now or time.time()) + ttl)}).encode()).decode().rstrip("=")
+    payload = base64.urlsafe_b64encode(json.dumps({"t": tenant, "c": caller_hash, "l": caller_tail, "u": call_uuid, "e": int((now or time.time()) + ttl), **({"g": lang} if lang else {})}).encode()).decode().rstrip("=")
     sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()[:32]
     return f"{payload}.{sig}"
 

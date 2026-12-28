@@ -27,7 +27,7 @@ from pipecat.workers.runner import WorkerRunner
 from app import phrases, store
 from app.config import Tenant, build_system_prompt
 from app.gate import ConfirmGate
-from app.hangup import AutoHangup
+from app.hangup import AutoHangup, says_bye
 from app.lang import mix_summary, turn_language
 from app.services import SAMPLE_RATE, build_llm, build_stt, build_tts
 from app.tools import SCHEMAS, BookingTools
@@ -132,6 +132,8 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
             tools.hear(text)
             transcript.append({"role": "caller", "text": text, "lang": turn_language(text)})  # the recogniser writes every language in one script, so mark the real one
             heard.append(text)
+            if says_bye(text):
+                hangup.bye()
             logger.info(f"call {call_id} caller: {len(text)} chars {transcript[-1]['lang']}")  # the words go to the calls table, not the log
 
     @assistant_agg.event_handler("on_assistant_turn_stopped")
@@ -140,8 +142,7 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
         if text:
             transcript.append({"role": "agent", "text": text, "lang": turn_language(text)})
             tools.said(text)
-            if not message.interrupted:
-                hangup.arm(heard[-1] if heard else "", text)
+            hangup.arm(text)
         logger.info(f"call {call_id} bot: {len(text)} chars")
 
     async def hang_up():

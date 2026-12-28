@@ -229,7 +229,7 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
         if tenant is None:
             raise HTTPException(status_code=404, detail="unknown tenant")
         if isinstance(data, dict) and data.get("lang") in LANGS:  # the visitor picked a language: hear, greet and answer in it from the first word
-            tenant = replace(tenant, default_language=data["lang"])
+            tenant = replace(tenant, default_language=data["lang"], fixed_language=True)
         run = run_echo if os.getenv("ECHO") == "1" else run_web
         missing = [] if run is run_echo else services.missing_env()
         if missing:
