@@ -1,7 +1,7 @@
 """Browser test bench: SmallWebRTC offer endpoint + Pipecat's prebuilt test page, running the real bot.
 
 Off unless ENABLE_WEBRTC=1; ECHO=1 swaps the bot for a plain echo. The tenant comes from the offer's
-request_data.tenant_id (default: the first agent, from Supabase or tenants.yaml).
+request_data.tenant_id (default: the first agent, from Supabase or tenants.yaml); request_data.lang (gu, hi, en) overrides its language.
 Unauthenticated, so /api/offer and /api/say are rate limited per client IP, browser sessions are capped
 (MAX_WEB_SESSIONS) and pass the daily spend guard keyed "web:<ip>". See docs/SECURITY.md.
 """
@@ -15,6 +15,7 @@ import uuid
 import wave
 from collections import deque
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -227,6 +228,8 @@ def mount(app: FastAPI, get_tenants: Callable[[], Awaitable[dict[str, Tenant]]])
         tenant = tenants.get(wanted) if wanted else next(iter(tenants.values()))
         if tenant is None:
             raise HTTPException(status_code=404, detail="unknown tenant")
+        if isinstance(data, dict) and data.get("lang") in LANGS:  # the visitor picked a language: hear, greet and answer in it from the first word
+            tenant = replace(tenant, default_language=data["lang"])
         run = run_echo if os.getenv("ECHO") == "1" else run_web
         missing = [] if run is run_echo else services.missing_env()
         if missing:

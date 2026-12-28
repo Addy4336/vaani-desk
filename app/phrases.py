@@ -110,6 +110,11 @@ def not_booked(lang: str = "gu") -> str:
         lang, "માફ કરશો, અપોઇન્ટમેન્ટ હજી પાક્કી થઈ નથી. પાક્કી કરું?")
 
 
+def ask_name(lang: str = "gu") -> str:
+    """Said when the model tried to book before the caller had given a name."""
+    return {"hi": "आपका नाम क्या है?", "en": "May I have your name, please?"}.get(lang, "આપનું નામ શું છે?")
+
+
 def say_again(lang: str = "gu") -> str:
     """Spoken when no model answered, so the caller is never left in silence."""
     return {"hi": "माफ़ कीजिए, आवाज़ ठीक से नहीं पहुँची। एक बार फिर कहेंगे?", "en": "Sorry, I missed that. Could you say it again?"}.get(lang, "માફ કરશો, બરાબર સંભળાયું નહીં. ફરી એક વાર કહેશો?")

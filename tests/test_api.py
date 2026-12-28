@@ -87,6 +87,7 @@ def web(client, monkeypatch):
 
     async def fake_run_bot(transport, call_id, tenant, caller_hash, caller_tail, sample_rate):
         calls.append(tenant.id)
+        offer.langs.append(tenant.default_language)
 
     monkeypatch.setattr("app.bot.run_bot", fake_run_bot)
 
@@ -106,6 +107,7 @@ def web(client, monkeypatch):
         body = {"sdp": sdp, "type": "offer", **({"requestData": request_data} if request_data else {})}  # the key the real JS client sends
         return TestClient(main.app).post("/api/offer", json=body), calls
 
+    offer.langs = []
     return offer
 
 
@@ -118,6 +120,12 @@ def test_browser_offer_runs_the_bot_for_the_chosen_tenant(web):
 def test_browser_offer_defaults_to_the_first_tenant(web):
     r, calls = web()
     assert r.status_code == 200 and calls == ["dr_shah_dental"]
+
+
+def test_browser_offer_runs_in_the_language_the_visitor_picked(web):
+    for lang in ("hi", "en", "gu", "fr", None):  # an unknown one is ignored: the agent keeps its own
+        assert web({"tenant_id": "dr_shah_dental", "lang": lang})[0].status_code == 200
+    assert web.langs == ["hi", "en", "gu", "gu", "gu"]
 
 
 def test_browser_offer_rejects_an_unknown_tenant(web):

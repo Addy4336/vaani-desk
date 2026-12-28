@@ -152,6 +152,7 @@ def _tools(tmp_path):
     def propose(slot):
         return tools.propose("આદિત્ય", "Check-up and cleaning", slot, "2099-01-05", "gu")
 
+    hear("મારું નામ આદિત્ય છે")  # a booking needs a name from the caller
     return tools, hear, propose
 
 
@@ -263,6 +264,7 @@ def test_only_the_false_sentence_is_replaced(tmp_path):
     ("કાલે સાંજે 17:00 વાગ્યે ફાવશે?", "કાલે સાંજે પાંચ વાગ્યે ફાવશે?"),
     ("10:00 અથવા 15:30 ફાવશે?", "સવારે દસ વાગ્યે અથવા બપોરે સાડા ત્રણ વાગ્યે ફાવશે?"),
     ("સાંજે પાંચ વાગ્યે, ₹1500.", "સાંજે પાંચ વાગ્યે, ₹1500."),
+    ("We have 10:00 AM, 12:00 PM and 8:30 p.m. free.", "We have 10:00 AM, 12:00 PM and 8:30 p.m. free."),  # an English test call heard "10:00 AM AM"
 ])
 def test_times_are_never_spoken_on_the_24_hour_clock(said, heard):
     assert spoken_clock(said, "gu") == heard
