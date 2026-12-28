@@ -178,6 +178,9 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
       if (previewAudio.current === me) setPreview({ lang: l, status: "error", err: typeof e === "string" ? (e as CallError) : "network" });
     }
   }
+  // the spoken name is edited in the agent's language; an English agent says the listed name, so its field stays the Gujarati one
+  const spokenLang = agent.default_language === "hi" ? "hi" : "gu";
+  const spokenKey = spokenLang === "hi" ? "spoken_hi" : "spoken";
   const setService = (i: number, patch: Partial<AgentConfig["services"][number]>) =>
     set({ services: agent.services.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
   const setFaq = (i: number, patch: Partial<AgentConfig["faqs"][number]>) =>
@@ -268,13 +271,13 @@ export function Editor({ params }: { params: Promise<{ slug: string }> }) {
                 ) : (
                   <div role="list" aria-label={t("servicesList")}>
                     <div aria-hidden className="hidden grid-cols-[1.4fr_1fr_8rem_2.5rem] gap-2 border-b px-4 py-2 text-xs font-semibold text-muted-foreground sm:grid">
-                      <span>{t("colName")}</span><span>{t("colSpoken")}</span><span>{t("colPrice")}</span><span />
+                      <span>{t("colName")}</span><span>{t("colSpoken", { lang: t(spokenLang) })}</span><span>{t("colPrice")}</span><span />
                     </div>
                     {agent.services.map((s, i) => (
                       <div role="listitem" key={i} className="grid grid-cols-[1fr_auto] gap-2 border-b border-hairline-soft px-4 py-3 last:border-0 sm:grid-cols-[1.4fr_1fr_8rem_2.5rem] sm:py-1.5">
                         <label className="grid gap-1 sm:contents"><span className={cellLabel}>{t("service")}</span><Textarea rows={1} aria-label={t("serviceName")} placeholder={t("colName")} value={s.name} onChange={(e) => setService(i, { name: e.target.value })} onKeyDown={noEnter} className={cell} /></label>
                         <Button variant="ghost" size="icon-sm" className="self-end sm:order-last sm:self-auto" aria-label={t("remove", { x: s.name || t("service") })} onClick={() => set({ services: agent.services.filter((_, j) => j !== i) })}><Trash2Icon /></Button>
-                        <label className="col-span-2 grid gap-1 sm:contents"><span className={cellLabel}>{t("spokenName")}</span><Textarea rows={1} lang="gu" aria-label={t("spokenNameAria")} placeholder={t("colSpoken")} value={s.spoken ?? ""} onChange={(e) => setService(i, { spoken: e.target.value })} onKeyDown={noEnter} className={cell} /></label>
+                        <label className="col-span-2 grid gap-1 sm:contents"><span className={cellLabel}>{t("spokenName", { lang: t(spokenLang) })}</span><Textarea rows={1} lang={spokenLang} aria-label={t("spokenNameAria", { lang: t(spokenLang) })} placeholder={t("colSpoken", { lang: t(spokenLang) })} value={s[spokenKey] ?? ""} onChange={(e) => setService(i, { [spokenKey]: e.target.value })} onKeyDown={noEnter} className={cell} /></label>
                         <label className="col-span-2 grid gap-1 sm:contents"><span className={cellLabel}>{t("price")}</span><Input aria-label={t("colPrice")} placeholder={t("colPrice")} value={s.price_note ?? ""} onChange={(e) => setService(i, { price_note: e.target.value })} className="h-8 px-1 sm:border-transparent sm:bg-transparent sm:hover:border-input sm:focus-visible:border-input" /></label>
                       </div>
                     ))}

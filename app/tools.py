@@ -58,6 +58,8 @@ _HOUR_WORDS = {
     for word in words.split()
 }
 _YES = set("હા હાં હાજી જી બરાબર ઓકે સાચું ઠીક પાક્કું કન્ફર્મ યસ યા yes yeah yep ok okay sure correct confirm confirmed हाँ हां हा जी ठीक सही बिल्कुल ओके".split())
+_NAME = re.compile(r"નામ|નેમ|नाम|नेम|\bname\b", re.IGNORECASE)
+_NOBODY = {"unknown", "user", "caller", "customer", "patient", "guest", "name"}  # what models put when they have no name
 _NO = set("ના નહીં નહી નથી બીજો બીજા બીજી no not another other नहीं नही मत दूसरा".split())
 
 
@@ -69,6 +71,12 @@ def _hours(text: str) -> set[int]:
     words = _words(text)
     digits = {int(n) for n in re.findall(r"\d+", text)}
     return digits | {_HOUR_WORDS[w] for word in words for w in (word, word if word == "છે" else word.removesuffix("ે")) if w in _HOUR_WORDS}  # દસે = at ten; છે is "is", not six
+
+
+def _slot24(slot: str) -> str:
+    """The slot as HH:MM. In English calls the model passes "5:00 PM", as it says it."""
+    m = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\s*", slot, re.IGNORECASE)
+    return f"{int(m[1]) % 12 + 12 * (m[3].lower() == 'p'):02d}:{m[2] or '00'}" if m else slot
 
 
 _DAY = r"(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?\b"
@@ -94,6 +102,8 @@ class BookingTools:
         self.call_lang = CallLanguage(tenant.default_language)
         self.caller_hours: set[int] = set()  # every hour the caller has named
         self.caller_last: str | None = None  # None until a caller has been heard
+        self.caller_words: set[str] = set()
+        self.name_asked = False  # someone on the call has said the word "name"
         self.agent_last = ""
         self.booked = False  # a booking was saved on this call
         self.lang = tenant.default_language  # the call's language: read-back and confirmation are spoken in it, whatever language the LLM passes
@@ -103,10 +113,18 @@ class BookingTools:
         self.lang = self.call_lang.hear(text)
         self.caller_last = text
         self.caller_hours |= _hours(text)
+        self.caller_words |= set(_words(text))
+        self.name_asked = self.name_asked or bool(_NAME.search(text))
 
     def said(self, text: str) -> None:
         """Called by the bot for each agent reply."""
         self.agent_last = text
+        self.name_asked = self.name_asked or bool(_NAME.search(text))
+
+    def _name_given(self, name: str) -> bool:
+        """The name came from the caller: they said it, or the call got to asking for it. Letters alone cannot decide, the recogniser and the model spell names differently."""
+        words = set(_words(name))
+        return not words <= _NOBODY and (self.name_asked or bool(self.caller_words & words))
 
     def _caller_chose(self, slot: str) -> bool:
         """The caller named this hour, or said yes when it was the only one offered. The model never picks a time for them."""
@@ -161,8 +179,9 @@ class BookingTools:
         day, err = self._day(date)
         if err:
             return err
+        slot = _slot24(slot)
         names = {s["name"].lower(): s["name"] for s in self.tenant.services}
-        names.update({s["spoken"].lower(): s["name"] for s in self.tenant.services if s["spoken"]})
+        names.update({s[key].lower(): s["name"] for s in self.tenant.services for key in ("spoken", "spoken_hi") if s[key]})
         if service.lower() not in names:
             return {"ok": False, "error": "unknown_service", "services": [s["name"] for s in self.tenant.services]}
         free = self._open(day)
@@ -171,6 +190,8 @@ class BookingTools:
                     "say": phrases.free_times(free, day, self._today(), self.lang, taken=bool(self.caller_hours) and not any(self._caller_chose(s) for s in free))}
         if slot not in free:
             return {"ok": False, "error": "slot_not_free", "free": free}
+        if self.caller_last is not None and not self._name_given(name):  # a model once booked for "unknown", and once for a name from its own prompt
+            return {"ok": False, "error": "name_missing", "next": "The caller has not given a name. Wait for it, then call propose_booking again.", "say": phrases.ask_name(self.lang)}
         details = {"name": name.strip()[:60], "service": names[service.lower()], "slot": slot, "day": day}
         token = self.gate.propose(details)
         result = {"ok": True, "token": token, "read_back": details, "next": "Read these details to the caller and ask them to say yes."}
@@ -178,8 +199,7 @@ class BookingTools:
         return result
 
     def _spoken(self, service: str) -> str:
-        # the Gujarati service name is written in Gujarati letters; Hindi and English say the listed name
-        return next((s["spoken"] for s in self.tenant.services if s["name"] == service and s["spoken"]), service) if self.lang == "gu" else service
+        return next((self.tenant.spoken_service(s, self.lang) for s in self.tenant.services if s["name"] == service), service)
 
     def confirm(self, token: str, language: str | None = None) -> dict:
         if self.caller_last is not None and not _is_yes(self.caller_last):  # a model once booked on "what other times are free"

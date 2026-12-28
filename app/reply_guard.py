@@ -43,11 +43,11 @@ def one_question(text: str) -> str:
 
 
 # A clock time written in digits on the 24-hour clock ("14 વાગ્યો", "17:00"), with any part-of-day word before it.
-# 1:00 to 7:59 is left alone: it could be either half of the day.
+# 1:00 to 7:59 is left alone: it could be either half of the day. So is a time that already says AM or PM.
 _CLOCK = re.compile(
     r"(?:(?:સવારે|બપોરે|સાંજે|રાત્રે|सुबह|दोपहर|शाम|रात) +)?"
     r"(?<![\d:])(?:(1[3-9]|2[0-3])(?::([0-5]\d))? *(?:વાગ[્ય]\S*?|बजे)(?=[\s.,?!।]|$)"
-    r"|(0?[89]|1\d|2[0-3]):([0-5]\d)(?!\d)(?: *(?:વાગ્\S*?|बजे)(?=[\s.,?!।]|$))?)")
+    r"|(0?[89]|1\d|2[0-3]):([0-5]\d)(?!\d)(?! *[AaPp]\.?[Mm]\b)(?: *(?:વાગ્\S*?|बजे)(?=[\s.,?!।]|$))?)")
 
 
 def spoken_clock(text: str, lang: str) -> str:

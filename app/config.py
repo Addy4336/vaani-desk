@@ -27,6 +27,26 @@ GU_STYLE = (
 )
 
 
+def _writing(t: Tenant) -> str:
+    """How replies are written, in the rules of the agent's own language: a Gujarati example in a Hindi agent's prompt pulls it towards Gujarati."""
+    if t.default_language == "en":
+        return ("WRITING: write in plain spoken English, in Latin letters, and write times such as 5:00 PM, never 17:00.\n"
+                "Never write stage directions, notes or anything in brackets or asterisks: everything you write is spoken aloud.\n")
+    if t.default_language == "hi":
+        return ("WRITING: write every word of a reply in the script of the language you speak (Devanagari for Hindi: "
+                "transliterate names and service names, no English letters), and write times as spoken words such as "
+                f"शाम पाँच बजे, never 17:00 or digits. Your voice is {t.voice}: when a verb about yourself shows gender, use the {t.voice} form.\n"
+                "Never write stage directions, notes or anything in brackets or asterisks, and no English words in a Hindi reply: everything you write is spoken aloud.\n")
+    return ("WRITING: write every word of a reply in the script of the language you speak (Gujarati script for Gujarati: "
+            "transliterate names and service names, no English letters), and write times as spoken words such as "
+            "સાંજે પાંચ વાગ્યે, never 17:00 or digits.\n"
+            "Never write stage directions, notes or anything in brackets or asterisks, and no English words in a Gujarati reply: everything you write is spoken aloud.\n"
+            + GU_STYLE)
+
+
+_NEXT_DAYS = {"gu": (" (કાલે)", " (પરમદિવસે)"), "hi": (" (कल)", " (परसों)"), "en": ("", "")}
+
+
 def digits(number: str) -> str:
     return re.sub(r"\D", "", number or "")
 
@@ -49,6 +69,10 @@ class Tenant:
 
     def greeting_for(self, lang: str) -> str:
         return self.greeting.get(lang) or self.greeting.get(self.default_language) or f"Hello, this is {self.name}."
+
+    def spoken_service(self, service: dict, lang: str) -> str:
+        """The service as it is said in this language: its Gujarati or Hindi spoken name when there is one, else the listed name."""
+        return {"gu": service["spoken"], "hi": service["spoken_hi"]}.get(lang) or service["name"]
 
 
 def _clean(text: str, limit: int = 400) -> str:
@@ -121,7 +145,7 @@ def _build_tenant(t: dict) -> Tenant:
         timezone=t.get("timezone", "Asia/Kolkata"),
         hours=_clean(t.get("hours", "")),
         address=_clean(t.get("address", "")),
-        services=tuple({"name": _clean(s["name"], 80), "price_note": _clean(s.get("price_note", ""), 120), "spoken": _clean(s.get("spoken", ""), 80)} for s in t.get("services", [])),
+        services=tuple({"name": _clean(s["name"], 80), "price_note": _clean(s.get("price_note", ""), 120), "spoken": _clean(s.get("spoken", ""), 80), "spoken_hi": _clean(s.get("spoken_hi", ""), 80)} for s in t.get("services", [])),
         slots=tuple(str(s) for s in t.get("slots", [])),
         faqs=tuple({"q": _clean(f["q"]), "a": _clean(f["a"])} for f in t.get("faqs", [])),
         greeting={k: _clean(v, 300) for k, v in (t.get("greeting") or {}).items()},
@@ -142,7 +166,8 @@ def tenant_for_number(tenants: dict[str, Tenant], dialled: str) -> Tenant | None
 
 def build_system_prompt(t: Tenant, now: datetime | None = None) -> str:
     now = now or datetime.now(ZoneInfo(t.timezone))
-    services = "; ".join(s["name"] + (f" (say it as {s['spoken']})" if s["spoken"] else "") + (f" ({s['price_note']})" if s["price_note"] else "") for s in t.services)
+    tomorrow, day_after = _NEXT_DAYS[t.default_language]
+    services = "; ".join(s["name"] + (f" (say it as {said})" if (said := t.spoken_service(s, t.default_language)) != s["name"] else "") + (f" ({s['price_note']})" if s["price_note"] else "") for s in t.services)
     faqs = " ".join(f"Q: {f['q']} A: {f['a']}" for f in t.faqs)
     return (
         f"You are the phone receptionist of {t.name}, a {t.kind}{f" in {t.address}" if t.address else ""}. "
@@ -159,19 +184,15 @@ def build_system_prompt(t: Tenant, now: datetime | None = None) -> str:
         "(Hindi in Devanagari, English in Latin letters). A short yes, no, okay, correct or thank-you never counts. "
         "If the caller says one sentence in another language, still answer in the call's language. "
         "If they say two such sentences in a row, switch to that language and stay in it until the same happens again. "
-        "Example: 'મેરા નામ આદિત્ય હૈ' is Hindi: once, answer in the call's language; twice in a row, answer in Hindi. "
+        "Example: 'મુઝે કલ આના હૈ' is Hindi: once, answer in the call's language; twice in a row, answer in Hindi. "
         "Say numbers and times in that language. "
         "Gujarati callers may use regional words and accents (Kathiyawadi, Surti, Charotari, Kutchi-influenced): "
         "understand them as standard Gujarati, reply in plain polite Gujarati, and if a regional word could change "
         "the meaning of a booking detail, ask the caller to repeat it.\n"
         f"If you are unsure, use {LANG_NAMES[t.default_language]}.\n"
-        "WRITING: write every word of a reply in the script of the language you speak (Gujarati script for Gujarati: "
-        "transliterate names and service names, no English letters), and write times as spoken words such as "
-        "સાંજે પાંચ વાગ્યે, never 17:00 or digits.\n"
-        "Never write stage directions, notes or anything in brackets or asterisks, and no English words in a Gujarati reply: everything you write is spoken aloud.\n"
-        + (GU_STYLE if t.default_language == "gu" else "")
-        + f"NOW: it is {now:%A %d %B %Y, %H:%M} in {t.timezone}. Today is {now:%Y-%m-%d}, tomorrow (કાલે) is "
-        f"{now + timedelta(days=1):%Y-%m-%d} and the day after (પરમદિવસે) is {now + timedelta(days=2):%Y-%m-%d}: pass dates to "
+        + _writing(t)
+        + f"NOW: it is {now:%A %d %B %Y, %H:%M} in {t.timezone}. Today is {now:%Y-%m-%d}, tomorrow{tomorrow} is "
+        f"{now + timedelta(days=1):%Y-%m-%d} and the day after{day_after} is {now + timedelta(days=2):%Y-%m-%d}: pass dates to "
         "the tools as YYYY-MM-DD, using exactly these. Never offer a time that has already passed today.\n"
         f"FACTS (only these are true): hours: {t.hours} Services: {services}. {faqs}\n"
         f"Free appointment times are only: {', '.join(f'{s} ({spoken_time(s, t.default_language)})' for s in t.slots)}. "

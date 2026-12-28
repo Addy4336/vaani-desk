@@ -32,8 +32,8 @@ export function langOf(text: string): Lang {
   return "en";
 }
 
-// One browser test call to the voice bot. The Next server proxies /bot/* to the bot (see next.config.ts).
-export function useTestCall(slug: string) {
+// One browser test call to the voice bot. lang overrides the agent's own language for this call. The Next server proxies /bot/* to the bot (see next.config.ts).
+export function useTestCall(slug: string, lang?: Lang) {
   const [call, setCall] = useState<Call>(idleCall);
   const client = useRef<PipecatClient | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -100,7 +100,7 @@ export function useTestCall(slug: string) {
       void pc.disconnect().catch(() => {});
     }, 15000);
     try {
-      await pc.connect({ webrtcRequestParams: { endpoint: "/bot/api/offer", headers: new Headers({ ...NGROK_SKIP, ...(token && { [TOKEN_HEADER]: token }) }), requestData: { tenant_id: slug } } });
+      await pc.connect({ webrtcRequestParams: { endpoint: "/bot/api/offer", headers: new Headers({ ...NGROK_SKIP, ...(token && { [TOKEN_HEADER]: token }) }), requestData: { tenant_id: slug, ...(lang && { lang }) } } });
     } catch (e) {
       clearTimeout(timer);
       const msg = e instanceof Error ? e.message : String(e);

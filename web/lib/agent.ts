@@ -12,7 +12,7 @@ export type AgentConfig = {
   timezone: "Asia/Kolkata";
   hours: string;
   address: string;
-  services: { name: string; spoken?: string; price_note?: string }[];
+  services: { name: string; spoken?: string; spoken_hi?: string; price_note?: string }[]; // spoken: said in Gujarati, spoken_hi: said in Hindi
   slots: string[];
   faqs: { q: string; a: string }[];
   greeting: { gu?: string; hi?: string; en?: string };

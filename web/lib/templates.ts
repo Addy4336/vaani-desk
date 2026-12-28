@@ -20,10 +20,10 @@ export const templates: Template[] = [
       hours: "Mon to Sat 7:00 to 20:00, Sunday 7:00 to 13:00",
       address: "",
       services: [
-        { name: "CBC (complete blood count)", spoken: "સીબીસી બ્લડ ટેસ્ટ", price_note: "₹350" },
-        { name: "Thyroid profile (T3, T4, TSH)", spoken: "થાઇરોઇડ ટેસ્ટ", price_note: "₹550" },
-        { name: "HbA1c", spoken: "ડાયાબિટીસ ટેસ્ટ (HbA1c)", price_note: "₹450" },
-        { name: "Home sample collection", spoken: "ઘરેથી સેમ્પલ", price_note: "₹150 extra" },
+        { name: "CBC (complete blood count)", spoken: "સીબીસી બ્લડ ટેસ્ટ", spoken_hi: "सीबीसी ब्लड टेस्ट", price_note: "₹350" },
+        { name: "Thyroid profile (T3, T4, TSH)", spoken: "થાઇરોઇડ ટેસ્ટ", spoken_hi: "थायरॉइड टेस्ट", price_note: "₹550" },
+        { name: "HbA1c", spoken: "ડાયાબિટીસ ટેસ્ટ (HbA1c)", spoken_hi: "डायबिटीज़ टेस्ट", price_note: "₹450" },
+        { name: "Home sample collection", spoken: "ઘરેથી સેમ્પલ", spoken_hi: "घर से सैंपल", price_note: "₹150 extra" },
       ],
       slots: ["07:30", "08:00", "08:30", "09:00", "10:00", "11:00", "17:00", "18:00"],
       faqs: [
@@ -52,10 +52,10 @@ export const templates: Template[] = [
       hours: "Mon to Sat 10:00 to 13:30 and 17:00 to 20:30, Sunday closed",
       address: "",
       services: [
-        { name: "Dental check-up", spoken: "દાંતની તપાસ", price_note: "₹300 consultation" },
-        { name: "Scaling and cleaning", spoken: "દાંતની સફાઈ", price_note: "₹1,200" },
-        { name: "Root canal consult", spoken: "રૂટ કેનાલ", price_note: "From ₹4,500 per tooth" },
-        { name: "Tooth filling", spoken: "દાંતમાં ફિલિંગ", price_note: "From ₹800" },
+        { name: "Dental check-up", spoken: "દાંતની તપાસ", spoken_hi: "दाँतों की जाँच", price_note: "₹300 consultation" },
+        { name: "Scaling and cleaning", spoken: "દાંતની સફાઈ", spoken_hi: "दाँतों की सफ़ाई", price_note: "₹1,200" },
+        { name: "Root canal consult", spoken: "રૂટ કેનાલ", spoken_hi: "रूट कैनाल", price_note: "From ₹4,500 per tooth" },
+        { name: "Tooth filling", spoken: "દાંતમાં ફિલિંગ", spoken_hi: "दाँत में फ़िलिंग", price_note: "From ₹800" },
       ],
       slots: ["10:00", "10:30", "11:00", "12:00", "17:00", "17:30", "18:30", "19:30"],
       faqs: [
@@ -83,9 +83,9 @@ export const templates: Template[] = [
       hours: "Every day 10:00 to 19:00",
       address: "",
       services: [
-        { name: "2 BHK site visit, Gota", spoken: "ગોતામાં ટુ બીએચકે", price_note: "From ₹48 lakh" },
-        { name: "3 BHK site visit, South Bopal", spoken: "બોપલમાં થ્રી બીએચકે", price_note: "From ₹82 lakh" },
-        { name: "Commercial shop, SG Highway", spoken: "એસજી હાઇવે પર દુકાન", price_note: "On request" },
+        { name: "2 BHK site visit, Gota", spoken: "ગોતામાં ટુ બીએચકે", spoken_hi: "गोता में टू बीएचके", price_note: "From ₹48 lakh" },
+        { name: "3 BHK site visit, South Bopal", spoken: "બોપલમાં થ્રી બીએચકે", spoken_hi: "बोपल में थ्री बीएचके", price_note: "From ₹82 lakh" },
+        { name: "Commercial shop, SG Highway", spoken: "એસજી હાઇવે પર દુકાન", spoken_hi: "एसजी हाईवे पर दुकान", price_note: "On request" },
       ],
       slots: ["10:30", "11:30", "12:30", "15:00", "16:00", "17:00"],
       faqs: [
@@ -113,9 +113,9 @@ export const templates: Template[] = [
       hours: "Mon to Sat 8:00 to 20:00",
       address: "",
       services: [
-        { name: "Class 10 board batch (GSEB)", spoken: "ધોરણ ૧૦ બેચ", price_note: "₹28,000 per year" },
-        { name: "Class 12 Science (JEE/NEET)", spoken: "ધોરણ ૧૨ સાયન્સ", price_note: "₹55,000 per year" },
-        { name: "Free demo lecture", spoken: "ડેમો લેક્ચર", price_note: "Free" },
+        { name: "Class 10 board batch (GSEB)", spoken: "ધોરણ ૧૦ બેચ", spoken_hi: "दसवीं कक्षा बैच", price_note: "₹28,000 per year" },
+        { name: "Class 12 Science (JEE/NEET)", spoken: "ધોરણ ૧૨ સાયન્સ", spoken_hi: "बारहवीं साइंस", price_note: "₹55,000 per year" },
+        { name: "Free demo lecture", spoken: "ડેમો લેક્ચર", spoken_hi: "डेमो लेक्चर", price_note: "Free" },
       ],
       slots: ["08:00", "11:00", "16:00", "17:30", "19:00"],
       faqs: [
