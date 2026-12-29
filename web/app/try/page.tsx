@@ -106,19 +106,19 @@ export default function TryPage() {
               </div>
             </fieldset>
             <TestCallPanel {...call} voiceLabel={t("demoVoice")} onStart={() => void start()} onEnd={() => void end()} onTapToHear={() => void tapToHear()} bot={bot} onRecheck={recheck} />
-            {bot === "up" && phone && (
-              <p className="rounded-md border bg-card px-4 py-3 text-sm">
-                {t("orPhone")}{" "}
-                <a href={`tel:${phone}`} className="inline-flex min-h-11 items-center font-heading text-lg font-bold underline underline-offset-4">{phone}</a>
-                <span className="block text-muted-foreground">{t("orPhoneNote")}</span>
-              </p>
-            )}
           </div>
 
           <div className="max-w-prose">
             <p className="label-caps text-primary">{t("whatToTry")}</p>
             <p className="mt-2 text-[19px] font-semibold leading-snug">{t("tryTask", { lang: t(lang) })}</p>
             <p className="mt-2 text-sm text-muted-foreground">{t("tryNote")}</p>
+            {bot === "up" && phone && (
+              <p className="mt-4 rounded-md border bg-card px-4 py-3 text-sm">
+                {t("orPhone")}{" "}
+                <a href={`tel:${phone}`} className="inline-flex min-h-11 items-center font-heading text-lg font-bold underline underline-offset-4">{phone}</a>
+                <span className="block text-muted-foreground">{t("orPhoneNote")}</span>
+              </p>
+            )}
           </div>
 
           <div className="max-w-prose">
