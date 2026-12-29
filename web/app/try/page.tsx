@@ -68,7 +68,7 @@ const sample: Record<Lang, { text: string; gloss?: string }[]> = {
 export default function TryPage() {
   const [lang, setLang] = useState<Lang>("gu");
   const { call, start, end, tapToHear } = useTestCall("dr_shah_dental", lang);
-  const { bot, recheck } = useBotStatus();
+  const { bot, phone, recheck } = useBotStatus();
   const { t } = useT();
 
   return (
@@ -106,6 +106,13 @@ export default function TryPage() {
               </div>
             </fieldset>
             <TestCallPanel {...call} voiceLabel={t("demoVoice")} onStart={() => void start()} onEnd={() => void end()} onTapToHear={() => void tapToHear()} bot={bot} onRecheck={recheck} />
+            {bot === "up" && phone && (
+              <p className="rounded-md border bg-card px-4 py-3 text-sm">
+                {t("orPhone")}{" "}
+                <a href={`tel:${phone}`} className="inline-flex min-h-11 items-center font-heading text-lg font-bold underline underline-offset-4">{phone}</a>
+                <span className="block text-muted-foreground">{t("orPhoneNote")}</span>
+              </p>
+            )}
           </div>
 
           <div className="max-w-prose">
