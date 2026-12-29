@@ -65,9 +65,10 @@ def test_no_booking_before_anyone_mentioned_a_time():
 
 
 def test_bye_and_closing_words():
-    for said in ["Bye.", "By.", "ok bye", "बाय", "આવજો.", "ના, બસ. આવજો", "Lend the call please.", "end the call"]:
+    for said in ["Bye.", "By.", "ok bye", "बाय", "આવજો.", "ના, બસ. આવજો", "Lend the call please.", "end the call", "Okay, by.", "Thank you, bye.", "No, by.", "No thank you by", "Not now, cut the call", "No, not needed. End the call"]:
         assert says_bye(said), said
-    for said in ["ના, આભાર.", "No.", "yes", "મારું નામ આદિત્ય", "I will come by five in the evening", "what is the price"]:
+    for said in ["ના, આભાર.", "No.", "yes", "મારું નામ આદિત્ય", "I will come by five in the evening", "what is the price",
+                 "Can I stop by", "I'll come by", "Don\u2019t end the call", "do not cut the call", "બાય ધ વે"]:
         assert not says_bye(said), said
     assert is_closing(CLOSING) and not is_closing("બીજું કંઈ મદદ કરી શકું?")
 

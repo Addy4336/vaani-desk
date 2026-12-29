@@ -35,7 +35,7 @@ jobs:
           --deselect tests/test_api.py::test_say_returns_wav_and_rejects_bad_input
           --deselect tests/test_providers.py::test_tiny_tts_voice_comes_from_the_tenant_and_makes_audio
           --deselect tests/test_providers.py::test_tiny_models_for_two_languages_keep_their_own_code
-          --deselect tests/test_providers.py::test_koyal_is_phone_only_opt_in_and_refuses_unwired_voices
+          --deselect tests/test_providers.py::test_koyal_is_phone_only_opt_in_and_covers_every_voice
           --deselect tests/test_providers.py::test_tiny_tts_speaks_each_reply_with_the_model_of_its_script
 
   web:

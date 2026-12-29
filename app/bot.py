@@ -78,11 +78,9 @@ async def deliver(params, result: dict) -> None:
 
 
 async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, caller_tail: str, sample_rate: int = SAMPLE_RATE, phone: bool = False) -> None:
-    store.start_call(call_id, tenant.id, caller_hash, caller_tail)
-    await asyncio.to_thread(store.log_call, call_id, tenant.id, phone, caller_tail)
     transcript: list[dict] = []
     gate = ConfirmGate()
-    tools = BookingTools(tenant, call_id, gate)
+    tools = BookingTools(tenant, call_id, gate, test=not phone)  # anyone can open a browser call, so it never takes a real slot
     heard: list[str] = []
     booked = {"done": False}
 
@@ -176,6 +174,9 @@ async def run_bot(transport, call_id: str, tenant: Tenant, caller_hash: str, cal
         logger.error(f"call {call_id} still running {END_GRACE_SECONDS}s after the limit, cancelling")
         await worker.cancel()
 
+    # recorded only once everything is built: a call that cannot start must not stay open and use up the daily minutes
+    store.start_call(call_id, tenant.id, caller_hash, caller_tail)
+    await asyncio.to_thread(store.log_call, call_id, tenant.id, phone, caller_tail)
     guard_task = asyncio.create_task(hard_stop())
     try:
         runner = WorkerRunner(handle_sigint=False)

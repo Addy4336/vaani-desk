@@ -126,13 +126,13 @@ def test_confirm_refuses_a_slot_that_passed_while_the_caller_was_deciding(tenant
     assert "17:00" in store.free_slots(tenant.slots, tenant.id, "2026-12-14", db)  # nothing was booked
 
 
-def _drive_bot(monkeypatch, tenant, tmp_path, body, worker=None):
+def _drive_bot(monkeypatch, tenant, tmp_path, body, worker=None, phone=False, build_tts=lambda *a: None):
     """run_bot with the pipeline faked out; `body` is the fake runner's run(). Returns after run_bot ends."""
     monkeypatch.setattr(store, "DB_PATH", str(tmp_path / "t.db"))
     transport = _Events()
     transport.input = transport.output = lambda: None
     llm = SimpleNamespace(register_function=lambda *a: None, push_frame=lambda f: asyncio.sleep(0), event_handler=lambda name: lambda f: f)
-    for name, fake in {"build_llm": lambda p: llm, "build_stt": lambda t: None, "build_tts": lambda *a: None, "SileroVADAnalyzer": lambda: None,
+    for name, fake in {"build_llm": lambda p: llm, "build_stt": lambda t: None, "build_tts": build_tts, "SileroVADAnalyzer": lambda: None,
                        "LLMUserAggregatorParams": lambda **k: None, "LLMContextAggregatorPair": lambda *a, **k: (_Events(), _Events()),
                        "Pipeline": lambda p: None, "PipelineWorker": lambda *a, **k: worker}.items():
         monkeypatch.setattr(bot, name, fake)
@@ -145,7 +145,7 @@ def _drive_bot(monkeypatch, tenant, tmp_path, body, worker=None):
 
     monkeypatch.setattr(bot, "WorkerRunner", Runner)
     loop = asyncio.new_event_loop()
-    loop.run_until_complete(bot.run_bot(transport, "c1", tenant, "h", "web"))
+    loop.run_until_complete(bot.run_bot(transport, "c1", tenant, "h", "web", phone=phone))
     loop.close()
 
 
@@ -235,3 +235,85 @@ def test_shorter_hours_on_a_day_do_not_close_it(tenant, tmp_path):
     t = replace(tenant, hours="Closed Monday, Sunday 7:00 to 13:00")
     tools = BookingTools(t, "c1", ConfirmGate(), str(tmp_path / "t.db"), clock=frozen(2026, 12, 26, 9, 0))
     assert tools.propose("Ravi", "Root canal", "10:00", "2026-12-27")["ok"]
+
+
+def test_an_unreadable_store_is_not_reported_as_a_full_day(tenant, monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "k")
+    monkeypatch.setattr(store.httpx, "get", lambda *a, **k: (_ for _ in ()).throw(httpx.ReadTimeout("slow")))
+    tools = BookingTools(tenant, "c1", ConfirmGate())
+    tools.hear("10")
+    for result in (tools.free_slots("2030-01-01"), tools.propose("Ravi", "Root canal", "10:00", "2030-01-01")):
+        assert result["error"] == "store_unavailable" and "say" not in result and "free" not in result
+
+
+def test_a_test_call_never_takes_the_slot(tenant, tmp_path):
+    db, gate = str(tmp_path / "t.db"), ConfirmGate()
+    tools = BookingTools(tenant, "web-1", gate, db, test=True)
+    token = tools.propose("Ravi", "Root canal", "10:00", "2030-01-01")["token"]
+    gate.note_user_turn()
+    assert tools.confirm(token)["ok"]
+    assert "10:00" in store.free_slots(tenant.slots, tenant.id, "2030-01-01", db)
+
+
+@pytest.mark.parametrize("phone", [True, False])
+def test_only_phone_calls_make_real_bookings(monkeypatch, tenant, tmp_path, phone):
+    seen = {}
+
+    def spy(*args, **kwargs):
+        seen.update(kwargs)
+        return BookingTools(*args, **kwargs)
+
+    monkeypatch.setattr(bot, "BookingTools", spy)
+
+    async def quick():
+        pass
+
+    _drive_bot(monkeypatch, tenant, tmp_path, quick, phone=phone)
+    assert seen["test"] is not phone
+
+
+def test_a_call_that_cannot_start_leaves_no_open_call(monkeypatch, tenant, tmp_path):
+    def broken(*a):
+        raise ValueError("no voice")
+
+    async def quick():
+        pass
+
+    with pytest.raises(ValueError, match="no voice"):
+        _drive_bot(monkeypatch, tenant, tmp_path, quick, build_tts=broken)
+    assert store.minutes_today(open_seconds=300, web=False) == 0
+
+
+def test_a_test_booking_is_saved_labelled_and_ignored_by_the_free_slots(tenant, monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "k")
+    asked, sent = [], []
+
+    def get(url, **kw):
+        asked.append(kw["params"])
+        return httpx.Response(200, json=[], request=httpx.Request("GET", url))
+
+    def post(url, **kw):
+        sent.append(kw["json"])
+        return httpx.Response(201, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(store.httpx, "get", get)
+    monkeypatch.setattr(store.httpx, "post", post)
+    gate = ConfirmGate()
+    tools = BookingTools(tenant, "web-1", gate, test=True)
+    token = tools.propose("Ravi", "Root canal", "10:00", "2030-01-01")["token"]
+    gate.note_user_turn()
+    assert tools.confirm(token)["ok"]
+    assert sent[0]["test"] is True and all(q["test"] == "is.false" for q in asked)
+
+
+def test_a_taken_slot_with_an_unreadable_list_is_not_a_full_day(tenant, tmp_path, monkeypatch):
+    gate = ConfirmGate()
+    tools = BookingTools(tenant, "c1", gate, str(tmp_path / "t.db"))
+    token = tools.propose("Ravi", "Root canal", "10:00", "2030-01-01")["token"]
+    gate.note_user_turn()
+    monkeypatch.setattr(store, "book", lambda *a, **k: False)  # someone else took it
+    monkeypatch.setattr(store, "free_slots", lambda *a, **k: None)  # and the list cannot be read
+    result = tools.confirm(token)
+    assert result["error"] == "slot_just_taken" and "free" not in result and "full" in result["next"]

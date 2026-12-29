@@ -19,7 +19,7 @@ from pipecat.services.tts_service import TTSService
 
 API = "https://api.plivo.com/v1/Account/{auth_id}/TTS/"
 RATE_PER_1K_CHARS = 0.65  # Rs
-# Plivo's Gujarati voices are both male (`plivo tts voices --language gu`, Dec 2026), so there is no female Gujarati.
+# Plivo's Gujarati voices are both male (`plivo tts voices --language gu`, Dec 2026): a female Gujarati agent gets the male one.
 # Chosen by ear: Gujarati Hiren, Hindi Aman, English Prerna (female voices) and Karan (male). Ritika (Hindi, female) was not picked.
 VOICE_IDS = {
     ("gu", "male"): "xHCIssLpg7mFHuxJAl5D",  # Hiren; Nirav is 9ZCJ1Lca7nXQprCrubMG (KOYAL_VOICE_ID overrides)
@@ -33,9 +33,7 @@ _OUTPUT_RATE = 24000  # Plivo resamples server-side; Pipecat resamples to the pi
 def voice_id(lang: str, voice: str) -> str:
     if override := os.getenv("KOYAL_VOICE_ID"):
         return override
-    if (lang, voice) not in VOICE_IDS:
-        raise ValueError(f"Koyal has no {voice} {lang} voice wired; use PHONE_TTS unset (Tiny) or add one to VOICE_IDS")
-    return VOICE_IDS[lang, voice]
+    return VOICE_IDS.get((lang, voice)) or VOICE_IDS[lang, "male"]  # the wrong voice beats a call that cannot start
 
 
 class KoyalTTSService(TTSService):

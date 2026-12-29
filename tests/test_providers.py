@@ -167,7 +167,7 @@ def _collect(gen):
         loop.close()
 
 
-def test_koyal_is_phone_only_opt_in_and_refuses_unwired_voices(monkeypatch):
+def test_koyal_is_phone_only_opt_in_and_covers_every_voice(monkeypatch):
     t = load_tenants("tenants.yaml")["dr_shah_dental"]
     monkeypatch.setenv("PLIVO_AUTH_ID", "id")
     monkeypatch.setenv("PLIVO_AUTH_TOKEN", "tok")
@@ -180,11 +180,13 @@ def test_koyal_is_phone_only_opt_in_and_refuses_unwired_voices(monkeypatch):
     monkeypatch.setenv("PHONE_TTS", "koyel")
     with pytest.raises(ValueError, match="PHONE_TTS"):
         services.build_tts(t, 8000, phone=True)
+
+
+def test_a_female_gujarati_agent_gets_the_male_koyal_voice(monkeypatch):
     from app import koyal_tts
 
-    monkeypatch.delenv("PHONE_TTS")
-    with pytest.raises(ValueError, match="female"):
-        koyal_tts.voice_id("gu", "female")
+    monkeypatch.delenv("KOYAL_VOICE_ID", raising=False)
+    assert koyal_tts.voice_id("gu", "female") == koyal_tts.voice_id("gu", "male")  # no female Gujarati: the call still starts
 
 
 def test_koyal_sends_cleaned_text_and_counts_characters():

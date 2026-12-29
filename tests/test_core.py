@@ -370,9 +370,9 @@ def test_supabase_free_slots_reads_taken_slots_and_fails_closed(monkeypatch):
     calls = []
     _fake_httpx(monkeypatch, store, calls, rows=[{"slot": "10:00"}])
     assert store.free_slots(("10:00", "11:00"), "dr", "2030-01-01") == ["11:00"]
-    assert calls[0][2]["params"] == {"select": "slot", "agent_slug": "eq.dr", "day": "eq.2030-01-01"}
+    assert calls[0][2]["params"] == {"select": "slot", "agent_slug": "eq.dr", "day": "eq.2030-01-01", "test": "is.false"}
     monkeypatch.setattr(store.httpx, "get", lambda *a, **k: (_ for _ in ()).throw(store.httpx.ConnectError("down")))
-    assert store.free_slots(("10:00", "11:00"), "dr", "2030-01-01") == []
+    assert store.free_slots(("10:00", "11:00"), "dr", "2030-01-01") is None
 
 
 def test_supabase_call_log_inserts_then_patches_and_ignores_errors(monkeypatch):
