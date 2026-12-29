@@ -306,3 +306,14 @@ def test_a_test_booking_is_saved_labelled_and_ignored_by_the_free_slots(tenant, 
     gate.note_user_turn()
     assert tools.confirm(token)["ok"]
     assert sent[0]["test"] is True and all(q["test"] == "is.false" for q in asked)
+
+
+def test_a_taken_slot_with_an_unreadable_list_is_not_a_full_day(tenant, tmp_path, monkeypatch):
+    gate = ConfirmGate()
+    tools = BookingTools(tenant, "c1", gate, str(tmp_path / "t.db"))
+    token = tools.propose("Ravi", "Root canal", "10:00", "2030-01-01")["token"]
+    gate.note_user_turn()
+    monkeypatch.setattr(store, "book", lambda *a, **k: False)  # someone else took it
+    monkeypatch.setattr(store, "free_slots", lambda *a, **k: None)  # and the list cannot be read
+    result = tools.confirm(token)
+    assert result["error"] == "slot_just_taken" and "free" not in result and "full" in result["next"]

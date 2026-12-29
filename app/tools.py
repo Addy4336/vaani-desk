@@ -232,6 +232,8 @@ class BookingTools:
         if booked is None:
             return {"ok": False, "error": "store_unavailable", "next": "Tell the caller plainly that the booking system is busy and the booking is NOT made; ask them to try again in a minute or call back."}
         if not booked:
-            return {"ok": False, "error": "slot_just_taken", "free": self._open(details["day"]) or []}
+            free = self._open(details["day"])
+            other = {"next": "That time is taken. The other free times cannot be read just now: do not say the day is full; ask the caller to try again in a minute."} if free is None else {"free": free}
+            return {"ok": False, "error": "slot_just_taken", **other}
         self.booked = True
         return {"ok": True, "booked": details, "say": phrases.confirmed(details["name"], self._spoken(details["service"]), details["day"], details["slot"], self._today(), self.lang)}
