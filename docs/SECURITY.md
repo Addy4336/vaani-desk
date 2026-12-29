@@ -4,6 +4,7 @@ What protects the public paths today, and what does not.
 
 ## Protected
 - `/api/offer` (browser call): per-IP rate limit (`OFFER_LIMIT_PER_HOUR`, default 6), cap on simultaneous browser calls (`MAX_WEB_SESSIONS`, default 3), and the daily spend guard.
+- A booking made on a browser call is labelled as a test and never takes a slot, so a visitor cannot fill a business's calendar. It still appears in that business's list.
 - `/api/say` (voice preview): per-IP rate limit (`SAY_LIMIT_PER_HOUR`, default 60) and at most 2 renders at once.
 - Plivo webhooks: V3 signature check (`VALIDATE_PLIVO_SIGNATURE=1`); the audio stream token is signed with `STREAM_TOKEN_SECRET` (or the Plivo auth token) and the bot refuses an empty key.
 - Caller numbers are stored only as an HMAC-SHA256 hash keyed by `CALLER_HASH_SALT`; the bot will not start without a salt unless `APP_ENV` is `dev` or `test`.

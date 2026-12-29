@@ -100,25 +100,27 @@ def _sb() -> tuple[str, dict] | None:
     return f"{url.rstrip('/')}/rest/v1", {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json", "Prefer": "return=minimal"}
 
 
-def free_slots(tenant_slots: tuple[str, ...], tenant: str, day: str, path: str | None = None) -> list[str]:
+def free_slots(tenant_slots: tuple[str, ...], tenant: str, day: str, path: str | None = None) -> list[str] | None:
+    """None when the store could not be read: unknown is neither free nor full."""
     if sb := _sb():
         try:
-            r = httpx.get(f"{sb[0]}/bookings", params={"select": "slot", "agent_slug": f"eq.{tenant}", "day": f"eq.{day}"}, headers=sb[1], timeout=3)
+            r = httpx.get(f"{sb[0]}/bookings", params={"select": "slot", "agent_slug": f"eq.{tenant}", "day": f"eq.{day}", "test": "is.false"}, headers=sb[1], timeout=3)
             r.raise_for_status()
             taken = {row["slot"] for row in r.json()}
         except Exception as e:
             logger.warning(f"supabase slots not read: {e}")
-            return []  # unknown is not free: offer nothing rather than a slot that may be taken
+            return None
     else:
         with conn(path) as c:
             taken = {r["slot"] for r in c.execute("SELECT slot FROM bookings WHERE tenant=? AND day=?", (tenant, day))}
     return [s for s in tenant_slots if s not in taken]
 
 
-def book(tenant: str, day: str, slot: str, name: str, service: str, call_id: str | None, path: str | None = None) -> bool | None:
-    """True if booked, False if the slot is already taken (unique constraint, so races are safe), None if the store could not be reached."""
+def book(tenant: str, day: str, slot: str, name: str, service: str, call_id: str | None, path: str | None = None, test: bool = False) -> bool | None:
+    """True if booked, False if the slot is already taken (unique constraint, so races are safe), None if the store could not be reached.
+    test: a browser test call's booking, which is listed but never takes the slot."""
     if sb := _sb():
-        row = {"agent_slug": tenant, "call_id": call_id, "name": name, "service": service, "day": day, "slot": slot}
+        row = {"agent_slug": tenant, "call_id": call_id, "name": name, "service": service, "day": day, "slot": slot, **({"test": True} if test else {})}
         try:
             r = httpx.post(f"{sb[0]}/bookings", json=row, headers=sb[1], timeout=3)
             if r.status_code == 409 and "23505" not in r.text:  # not a taken slot: the call row is missing, so book without the link
@@ -130,6 +132,8 @@ def book(tenant: str, day: str, slot: str, name: str, service: str, call_id: str
             error = repr(e)
         logger.error(f"booking not saved, store unavailable ({error}): call={call_id} day={day} slot={slot}")  # for the owner to reconcile by hand
         return None
+    if test:  # the local store has no bookings page to label it on, so there is nothing to keep
+        return True
     try:
         with conn(path) as c:
             c.execute(

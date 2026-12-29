@@ -48,6 +48,10 @@ SCHEMAS = ToolsSchema(
 )
 
 
+_UNREADABLE = {"ok": False, "error": "store_unavailable",
+               "next": "Tell the caller plainly that the booking system is busy, so you cannot see the free times; ask them to try again in a minute. Do not say the day is full."}
+
+
 # The hour words as the recogniser writes them: digits aside, Gujarati, Hindi and English, the last also in Gujarati letters.
 _HOUR_WORDS = {
     word: hour
@@ -97,8 +101,9 @@ def _is_yes(text: str) -> bool:
 
 
 class BookingTools:
-    def __init__(self, tenant: Tenant, call_id: str, gate: ConfirmGate, db_path: str | None = None, clock=datetime.now):
+    def __init__(self, tenant: Tenant, call_id: str, gate: ConfirmGate, db_path: str | None = None, clock=datetime.now, test: bool = False):
         self.tenant, self.call_id, self.gate, self.db_path, self.clock = tenant, call_id, gate, db_path, clock
+        self.test = test  # a browser test call: its booking is labelled and never takes the slot
         self.call_lang = CallLanguage(tenant.default_language)
         self.caller_hours: set[int] = set()  # every hour the caller has named
         self.caller_last: str | None = None  # None until a caller has been heard
@@ -163,15 +168,18 @@ class BookingTools:
         now = self._now()
         return day == now.strftime("%Y-%m-%d") and tuple(map(int, slot.split(":"))) <= (now.hour, now.minute)  # compared as numbers: as strings "9:00" sorts after "14:00"
 
-    def _open(self, day: str) -> list[str]:
-        """Free slots, without the ones already gone today."""
-        return [s for s in store.free_slots(self.tenant.slots, self.tenant.id, day, self.db_path) if not self._gone(day, s)]
+    def _open(self, day: str) -> list[str] | None:
+        """Free slots, without the ones already gone today; None when the store could not be read."""
+        free = store.free_slots(self.tenant.slots, self.tenant.id, day, self.db_path)
+        return None if free is None else [s for s in free if not self._gone(day, s)]
 
     def free_slots(self, date: str | None = None) -> dict:
         day, err = self._day(date)
         if err:
             return err
         free = self._open(day)
+        if free is None:
+            return dict(_UNREADABLE)
         return {"date": day, "free": free, "say_times_as": [phrases.spoken_time(s, self.lang) for s in free]}
 
     def propose(self, name: str, service: str, slot: str, date: str | None = None, language: str | None = None) -> dict:
@@ -186,6 +194,8 @@ class BookingTools:
         if service.lower() not in names:
             return {"ok": False, "error": "unknown_service", "services": [s["name"] for s in self.tenant.services]}
         free = self._open(day)
+        if free is None:
+            return dict(_UNREADABLE)
         if self.caller_last is not None and not self._caller_chose(slot):  # a model once offered 10, then 11, to a caller asking what was free
             return {"ok": False, "error": "time_not_chosen", "free": free, "next": "The caller has not chosen a time. Wait for them to pick one.",
                     "say": phrases.free_times(free, day, self._today(), self.lang, taken=bool(self.caller_hours) and not any(self._caller_chose(s) for s in free))}
@@ -211,10 +221,17 @@ class BookingTools:
             return {"ok": False, "error": reason}
         if self._day(details["day"])[1] or self._gone(details["day"], details["slot"]):  # the caller may have taken minutes to say yes
             return {"ok": False, "error": "slot_passed", "next": "Say this to the caller, then offer another time: " + phrases.slot_passed(self.lang)}
-        booked = store.book(self.tenant.id, details["day"], details["slot"], details["name"], details["service"], self.call_id, self.db_path)
+        def save():
+            return store.book(self.tenant.id, details["day"], details["slot"], details["name"], details["service"], self.call_id, self.db_path, test=self.test)
+
+        if self.test:  # the database does not guard a test booking's slot, so look for a real one first
+            free = self._open(details["day"])
+            booked = None if free is None else details["slot"] in free and save()
+        else:
+            booked = save()
         if booked is None:
             return {"ok": False, "error": "store_unavailable", "next": "Tell the caller plainly that the booking system is busy and the booking is NOT made; ask them to try again in a minute or call back."}
         if not booked:
-            return {"ok": False, "error": "slot_just_taken", "free": self._open(details["day"])}
+            return {"ok": False, "error": "slot_just_taken", "free": self._open(details["day"]) or []}
         self.booked = True
         return {"ok": True, "booked": details, "say": phrases.confirmed(details["name"], self._spoken(details["service"]), details["day"], details["slot"], self._today(), self.lang)}

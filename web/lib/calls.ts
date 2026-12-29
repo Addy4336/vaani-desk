@@ -16,7 +16,7 @@ export type Call = {
   transcript: { role: "agent" | "caller"; text: string; lang?: Lang }[]; // lang: written by the bot on newer calls
 };
 
-export type Booking = { id: number; agent_slug: string; call_id: string | null; name: string; service: string; day: string; slot: string; created_at: string };
+export type Booking = { id: number; agent_slug: string; call_id: string | null; name: string; service: string; day: string; slot: string; created_at: string; test: boolean }; // test: made on a browser test call, takes no slot
 
 const callCols = "id, agent_slug, channel, caller_tail, started_at, ended_at, seconds, outcome, languages, transcript";
 
@@ -38,7 +38,7 @@ export async function getCall(id: string): Promise<Call | null> {
 // Rows come back sorted by day, slot (past first), which the bookings page relies on.
 export async function listBookings(agent?: string | null): Promise<Booking[]> {
   const today = istDay(new Date());
-  const cols = "id, agent_slug, call_id, name, service, day, slot, created_at";
+  const cols = "id, agent_slug, call_id, name, service, day, slot, created_at, test";
   const part = (past: boolean, limit: number) => {
     let q = supabase.from("bookings").select(cols);
     if (agent) q = q.eq("agent_slug", agent);

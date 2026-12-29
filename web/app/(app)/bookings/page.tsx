@@ -59,7 +59,11 @@ function Bookings() {
                       {b.call_id && <> · <Link href={`/calls?call=${encodeURIComponent(b.call_id)}`} className="underline underline-offset-2 hover:text-foreground">{t("callTranscript")}</Link></>}
                     </span>
                   </span>
-                  {posted && (
+                  {b.test ? (
+                    <span className="absolute right-4 top-3 rounded-sm border border-dashed px-1.5 py-0.5 font-heading text-[11px] font-semibold uppercase text-muted-foreground">
+                      {t("testBooking")}
+                    </span>
+                  ) : posted && (
                     <span aria-label={t("confirmed")} className="stamp-text absolute right-4 top-3 rotate-[-6deg] rounded-sm border-2 border-turmeric px-1.5 py-0.5 font-heading text-[11px] font-extrabold tracking-[0.12em] text-[#8a5a00] dark:text-turmeric">
                       {t("posted")}
                     </span>

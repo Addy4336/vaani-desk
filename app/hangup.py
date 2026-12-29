@@ -20,15 +20,22 @@ LATEST_SECONDS = 8.0  # the call ends by this even if the closing is never spoke
 # callers say them mid-booking.
 _BYE = set("bye goodbye बाय अलविदा બાય અલવિદા આવજો".split())
 _BYE_PHRASES = ("end the call", "lend the call", "cut the call")
+_BEFORE_BY = set("ok okay no good thanks thank you by".split())  # "by" alone is how "bye" is often written; "stop by" is not one
+_DONT_END = re.compile(r"(don't|dont|do not|ડોન્ટ|डोंट) +(end|lend|cut) the call")
+_BY_THE_WAY = ("બાય ધ વે", "बाय द वे")
 _CLOSINGS = ("દિવસ શુભ રહે", "दिन शुभ", "good day", "આવજો")  # the closing lines the system prompt asks for
 
 
 def says_bye(text: str) -> bool:
-    text = text.lower()
+    text = text.lower().replace("’", "'")
+    for phrase in _BY_THE_WAY:
+        text = text.replace(phrase, "")
     words = [w for w in re.split(r"[\s.,!?।\"-]+", text) if w]
     if any(p in text for p in _BYE_PHRASES):
-        return True
-    return len(words) <= 4 and (bool(_BYE & set(words)) or words[-1:] == ["by"])  # short, so "bye" inside a sentence does not count
+        return not _DONT_END.search(text)
+    if len(words) > 4:  # short, so "bye" inside a sentence does not count
+        return False
+    return bool(_BYE & set(words)) or (words[-1:] == ["by"] and set(words) <= _BEFORE_BY)
 
 
 def is_closing(reply: str) -> bool:
