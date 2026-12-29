@@ -16,13 +16,14 @@ export const idleCall: Call = { state: "idle", seconds: 0, transcript: [] };
 // Is the voice bot up? It often is not (no paid host yet), so the demo checks before offering the call button.
 export function useBotStatus() {
   const [bot, setBot] = useState<"checking" | "up" | "down">("checking");
+  const [phone, setPhone] = useState<string>();
   const probe = useCallback(() => {
     fetch("/api/bot-status", { cache: "no-store", signal: AbortSignal.timeout(4000) })
-      .then((r) => r.json() as Promise<{ up: boolean }>)
-      .then((j) => setBot(j.up ? "up" : "down"), () => setBot("down"));
+      .then((r) => r.json() as Promise<{ up: boolean; phone?: string }>)
+      .then((j) => { setBot(j.up ? "up" : "down"); setPhone(j.phone); }, () => { setBot("down"); setPhone(undefined); });
   }, []);
   useEffect(probe, [probe]);
-  return { bot, recheck: () => { setBot("checking"); probe(); } };
+  return { bot, phone, recheck: () => { setBot("checking"); probe(); } };
 }
 
 // The chip shows the script the line is written in; the bot replies in the caller's language and script.

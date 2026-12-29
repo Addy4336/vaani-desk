@@ -148,3 +148,10 @@ def test_say_returns_wav_and_rejects_bad_input(web):
     for bad in ({"text": "  ", "lang": "en", "voice": "male"}, {"text": "x" * 301, "lang": "en", "voice": "male"},
                 {"text": "hi", "lang": "fr", "voice": "male"}, {"text": "hi", "lang": "en", "voice": "robot"}):
         assert c.post("/api/say", json=bad).status_code == 400
+
+
+def test_health_gives_the_demo_number_only_when_set(client, monkeypatch):
+    monkeypatch.delenv("DEMO_PHONE_NUMBER", raising=False)
+    assert "phone" not in client.get("/health").json()
+    monkeypatch.setenv("DEMO_PHONE_NUMBER", "+910000000000")
+    assert client.get("/health").json()["phone"] == "+910000000000"

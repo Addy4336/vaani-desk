@@ -98,7 +98,9 @@ async def _params(request: Request) -> dict:
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "agents": len(await current_tenants())}  # a count only: slugs would list our customers
+    body = {"ok": True, "agents": len(await current_tenants())}  # a count only: slugs would list our customers
+    phone = os.getenv("DEMO_PHONE_NUMBER")  # public on purpose: the demo page shows it only while this bot answers
+    return {**body, "phone": phone} if phone else body
 
 
 @app.get("/menu/{voice}/{lang}.wav")
